@@ -1,0 +1,8 @@
+[Event "Fixture: missed mate"]
+[White "EndgameWhite"]
+[Black "EndgameBlack"]
+[Result "1/2-1/2"]
+[SetUp "1"]
+[FEN "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1"]
+
+1. Rd1 g6 2. Kf1 h5 1/2-1/2

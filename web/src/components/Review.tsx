@@ -1,0 +1,148 @@
+import { useState } from "react";
+import { api } from "../api";
+import type { Exercise, Moment, Review as ReviewData } from "../models";
+import { Link } from "../navigation";
+import { useResource } from "../resources";
+import { PromptSession } from "./Prompt";
+import { EmptyState, ErrorNotice, LoadState } from "./States";
+
+export function Review({ gameId }: { gameId: string }) {
+  const review = useResource((signal) => api.review(gameId, signal), gameId);
+  return <>
+    <Link className="back-link" href={`/games/${encodeURIComponent(gameId)}`}><span aria-hidden="true">‹</span> Game replay</Link>
+    <div className="page-heading"><h1>Game review</h1></div>
+    <LoadState resource={review}>{(result) => <ReviewSession key={gameId} review={result} />}</LoadState>
+  </>;
+}
+
+function ReviewSession({ review }: { review: ReviewData }) {
+  const [state, setState] = useState(review);
+  const [index, setIndex] = useState(Math.max(0, review.moments.findIndex((moment) => !moment.addressed)));
+  const [finishing, setFinishing] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const current = state.moments[index];
+  const remaining = state.moments.filter((moment) => !moment.addressed).length;
+
+  function updateMoment(moment: Moment) {
+    setState((previous) => ({
+      ...previous,
+      moments: previous.moments.map((item) => item.id === moment.id ? moment : item),
+    }));
+  }
+
+  async function finish() {
+    setError(undefined);
+    setFinishing(true);
+    try {
+      setState(await api.finishReview(review.gameId));
+    } catch (problem) {
+      setError(problem);
+    } finally {
+      setFinishing(false);
+    }
+  }
+
+  return <>
+    <div className="review-toolbar">
+      {state.moments.length > 0 && <label className="player-select">Position
+        <select value={index} onChange={(event) => setIndex(Number(event.target.value))}>
+          {state.moments.map((moment, position) =>
+            <option value={position} key={moment.id}>{position + 1} of {state.moments.length}{moment.addressed ? " · Reviewed" : ""}</option>)}
+        </select>
+      </label>}
+      <div className="action-row">
+        {state.complete ? <span className="complete-mark" role="status">Review complete</span>
+          : <button type="button" className="primary" disabled={remaining > 0 || finishing} onClick={() => { void finish(); }}>
+            {finishing ? "Finishing…" : "Finish review"}
+          </button>}
+      </div>
+    </div>
+    {error !== undefined && <ErrorNotice error={error} />}
+    {!current && <EmptyState title="No positions to review"><p>Analysis found no decisions that met the review threshold.</p></EmptyState>}
+    {current && <ReviewPosition key={current.id} moment={current} onChange={updateMoment}
+      onNext={index + 1 < state.moments.length ? () => setIndex(index + 1) : undefined} />}
+  </>;
+}
+
+function ReviewPosition({ moment, onChange, onNext }: { moment: Moment; onChange: (moment: Moment) => void; onNext?: () => void }) {
+  const prompt = useResource((signal) => api.prompt(moment.promptId, signal), moment.promptId);
+  const [previous] = useState(moment.attemptId ?? undefined);
+
+  return <LoadState resource={prompt}>{(value) =>
+    <PromptSession prompt={value} mode="review" previousAttemptId={previous} onFeedback={(feedback, mode) => {
+      if (mode === "review") onChange({ ...moment, addressed: true, attemptId: feedback.attemptId });
+    }}>{(feedback) => <MomentActions moment={moment} revealed={Boolean(feedback)} onChange={onChange} onNext={onNext} />}</PromptSession>
+  }</LoadState>;
+}
+
+function MomentActions({ moment, revealed, onChange, onNext }:
+  { moment: Moment; revealed: boolean; onChange: (moment: Moment) => void; onNext?: () => void }) {
+  const [theme, setTheme] = useState(moment.theme ?? "");
+  const [reason, setReason] = useState(moment.skipReason ?? "");
+  const [error, setError] = useState<unknown>();
+  const [pending, setPending] = useState(false);
+  const [exercise, setExercise] = useState<Exercise>();
+
+  async function change(data: { theme?: string; useful?: boolean; skipReason?: string }) {
+    setPending(true);
+    setError(undefined);
+    try {
+      onChange(await api.labelMoment(moment.id, data));
+    } catch (problem) {
+      setError(problem);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function save() {
+    setPending(true);
+    setError(undefined);
+    try {
+      const saved = await api.saveExercise(moment.id);
+      setExercise(saved);
+      onChange({ ...moment, exerciseId: saved.id });
+    } catch (problem) {
+      setError(problem);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <div className="moment-actions">
+    {revealed && <>
+      <div className="action-row">
+        <label className="player-select">Theme
+          <input value={theme} placeholder="e.g. Hung material" maxLength={80}
+            onChange={(event) => setTheme(event.target.value)} />
+        </label>
+        <button type="button" className="secondary" disabled={pending || theme.trim() === (moment.theme ?? "")}
+          onClick={() => { void change({ theme: theme.trim() }); }}>Save theme</button>
+      </div>
+      <div className="action-row">
+        <span className="muted">Was this worth retrying?</span>
+        <button type="button" className="secondary toggle" aria-pressed={moment.useful === true} disabled={pending}
+          onClick={() => { void change({ useful: true }); }}>Yes</button>
+        <button type="button" className="secondary toggle" aria-pressed={moment.useful === false} disabled={pending}
+          onClick={() => { void change({ useful: false }); }}>No</button>
+      </div>
+    </>}
+    {!moment.addressed && <details><summary>Skip position</summary>
+      <div className="action-row">
+        <label className="player-select">Reason
+          <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={120} />
+        </label>
+        <button type="button" className="secondary" disabled={pending || !reason.trim()} onClick={() => { void change({ skipReason: reason.trim() }); }}>
+          Confirm skip
+        </button>
+      </div>
+    </details>}
+    {moment.skipReason && <p className="muted">Skipped · {moment.skipReason}</p>}
+    <div className="action-row">
+      {revealed && <button type="button" className="primary" disabled={pending || Boolean(exercise ?? moment.exerciseId)}
+        onClick={() => { void save(); }}>{exercise || moment.exerciseId ? "Saved to practice" : "Save to practice"}</button>}
+      {onNext && <button type="button" className="secondary" onClick={onNext}>Next position</button>}
+    </div>
+    {error !== undefined && <ErrorNotice error={error} />}
+  </div>;
+}

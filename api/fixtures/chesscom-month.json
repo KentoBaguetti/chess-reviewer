@@ -1,0 +1,23 @@
+{
+  "games": [
+    {
+      "url": "https://www.chess.com/game/live/110000000001",
+      "pgn": "[Event \"Fixture: rated rapid\"]\n[Site \"Chess.com\"]\n[Date \"2026.12.08\"]\n[White \"FixturePlayer\"]\n[Black \"FixtureOpponent\"]\n[Result \"1-0\"]\n[WhiteElo \"1250\"]\n[BlackElo \"1260\"]\n[TimeControl \"600+5\"]\n[Link \"https://www.chess.com/game/live/110000000001\"]\n[Termination \"FixturePlayer won by resignation\"]\n\n1. e4 {[%clk 0:09:58]} e5 {[%clk 0:09:57]} 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O 1-0\n",
+      "time_control": "600+5",
+      "time_class": "rapid",
+      "rated": true,
+      "rules": "chess",
+      "end_time": 1796774400,
+      "white": {
+        "username": "FixturePlayer",
+        "rating": 1250,
+        "result": "win"
+      },
+      "black": {
+        "username": "FixtureOpponent",
+        "rating": 1260,
+        "result": "resigned"
+      }
+    }
+  ]
+}

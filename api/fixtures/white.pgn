@@ -1,0 +1,13 @@
+[Event "Fixture: rated rapid"]
+[Site "Chess.com"]
+[Date "2026.12.08"]
+[White "FixturePlayer"]
+[Black "FixtureOpponent"]
+[Result "1-0"]
+[WhiteElo "1250"]
+[BlackElo "1260"]
+[TimeControl "600+5"]
+[Link "https://www.chess.com/game/live/110000000001"]
+[Termination "FixturePlayer won by resignation"]
+
+1. e4 {[%clk 0:09:58]} e5 {[%clk 0:09:57]} 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O 1-0

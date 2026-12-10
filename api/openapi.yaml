@@ -1,0 +1,1410 @@
+---
+openapi: 3.1.0
+info:
+  title: Chess Lab
+  version: 0.1.0
+  description: Local API. Ply 0 is the position before the first move. A replay move
+    includes the resulting FEN and the resulting position's ply. Timestamps are UTC
+    and practice dates are local calendar dates. Scores on the graph are from White's
+    perspective. A scheduled feedback request must match the original attempt and
+    occurrence.
+servers:
+- url: "/api/v1"
+paths:
+  "/status":
+    get:
+      summary: Read local service status
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Status"
+              example:
+                version: dev
+                engineAvailable: false
+                timezone: America/Vancouver
+                username:
+        default:
+          "$ref": "#/components/responses/Error"
+  "/settings":
+    patch:
+      summary: Save local settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/Settings"
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Status"
+              example:
+                version: dev
+                engineAvailable: false
+                timezone: America/Vancouver
+                username:
+        default:
+          "$ref": "#/components/responses/Error"
+  "/imports/pgn":
+    post:
+      summary: Import one finished standard game
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/PGNImport"
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PGNResult"
+              example:
+                gameId: g1
+                existing: false
+        default:
+          "$ref": "#/components/responses/Error"
+  "/imports/chesscom":
+    post:
+      summary: Queue a Chess.com archive import
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/ArchiveImport"
+      responses:
+        '202':
+          description: Job accepted
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/JobLink"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/games":
+    get:
+      summary: List imported games
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+      - name: source
+        in: query
+        schema:
+          type: string
+          enum:
+          - pgn
+          - chesscom
+      - name: reviewStatus
+        in: query
+        schema:
+          type: string
+          enum:
+          - unreviewed
+          - in_progress
+          - complete
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/GameList"
+              example:
+                items: []
+                total: 0
+                limit: 20
+                offset: 0
+        default:
+          "$ref": "#/components/responses/Error"
+  "/games/{id}":
+    get:
+      summary: Read a game for replay
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Game"
+        default:
+          "$ref": "#/components/responses/Error"
+    patch:
+      summary: Confirm the player color
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/GameColor"
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Game"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/games/{id}/analysis":
+    post:
+      summary: Queue or reuse game analysis
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      responses:
+        '202':
+          description: Job accepted
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/JobLink"
+        default:
+          "$ref": "#/components/responses/Error"
+    get:
+      summary: Read the White-oriented evaluation graph
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Analysis"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/jobs":
+    get:
+      summary: List recent durable jobs
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Jobs"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/jobs/{id}":
+    get:
+      summary: Read job progress
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Job"
+              example:
+                id: j1
+                kind: analysis
+                state: queued
+                gameId: g1
+                completed: 0
+                total:
+                phase: queued
+                error:
+                counts:
+        default:
+          "$ref": "#/components/responses/Error"
+  "/jobs/{id}/cancel":
+    post:
+      summary: Cancel a queued or running job
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Job"
+              example:
+                id: j1
+                kind: analysis
+                state: queued
+                gameId: g1
+                completed: 0
+                total:
+                phase: queued
+                error:
+                counts:
+        default:
+          "$ref": "#/components/responses/Error"
+  "/games/{id}/review":
+    get:
+      summary: Read review state and revealed attempt references
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Review"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/games/{id}/review/complete":
+    post:
+      summary: Complete a review after all moments are addressed
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Review"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/prompts/{id}":
+    get:
+      summary: Read an answer-free position
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Prompt"
+              example:
+                id: p1
+                fen: 6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1
+                side: white
+                actions:
+                - move
+                - reveal
+        default:
+          "$ref": "#/components/responses/Error"
+  "/prompts/{id}/attempts":
+    post:
+      summary: Submit a move or reveal an answer
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/Attempt"
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Feedback"
+              example:
+                attemptId: a1
+                dueOccurrenceId: d1
+                verdict: correct
+                playedLine:
+                - e1d1
+                - g7g6
+                playedSAN:
+                - Rd1
+                - g6
+                replySource: game
+                betterLine:
+                - e1e8
+                betterSAN:
+                - Re8#
+                explanation: Re8 delivers checkmate. Black’s own pawns block the escape
+                  squares.
+                nextDueDate: '2026-12-11'
+                sourceGameId: g1
+                ply: 0
+        default:
+          "$ref": "#/components/responses/Error"
+  "/prompts/{id}/attempts/{attemptId}/feedback":
+    get:
+      summary: Read feedback for the exact prompt and occurrence
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      - name: attemptId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      - name: dueOccurrenceId
+        in: query
+        schema:
+          type: string
+          minLength: 1
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Feedback"
+              example:
+                attemptId: a1
+                dueOccurrenceId: d1
+                verdict: correct
+                playedLine:
+                - e1d1
+                - g7g6
+                playedSAN:
+                - Rd1
+                - g6
+                replySource: game
+                betterLine:
+                - e1e8
+                betterSAN:
+                - Re8#
+                explanation: Re8 delivers checkmate. Black’s own pawns block the escape
+                  squares.
+                nextDueDate: '2026-12-11'
+                sourceGameId: g1
+                ply: 0
+        default:
+          "$ref": "#/components/responses/Error"
+  "/moments/{id}":
+    patch:
+      summary: Edit theme, usefulness or skip reason
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/MomentEdit"
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ReviewMoment"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/exercises":
+    post:
+      summary: Save a review moment once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/ExerciseSave"
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Exercise"
+        default:
+          "$ref": "#/components/responses/Error"
+    get:
+      summary: List saved positions
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Exercises"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/practice/due":
+    get:
+      summary: List unanswered occurrences due on the local practice date
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DuePrompts"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/progress/rapid":
+    get:
+      summary: Compare disjoint batches of rated Chess.com Rapid games
+      parameters:
+      - name: window
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 10
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RapidProgress"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/backup":
+    get:
+      summary: Download a consistent versioned snapshot
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Backup"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/restore/preview":
+    post:
+      summary: Validate a snapshot and preview replacement counts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/Backup"
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RestorePreview"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/restore":
+    post:
+      summary: Restore the exact previewed payload
+      parameters:
+      - name: X-Restore-Token
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/Backup"
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RestoreResult"
+        default:
+          "$ref": "#/components/responses/Error"
+components:
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        retryable:
+          type: boolean
+      required:
+      - code
+      - message
+      - retryable
+    Color:
+      type: string
+      enum:
+      - white
+      - black
+    Status:
+      type: object
+      additionalProperties: false
+      properties:
+        version:
+          type: string
+        engineAvailable:
+          type: boolean
+        timezone:
+          type: string
+        username:
+          anyOf:
+          - type: string
+          - type: 'null'
+      required:
+      - version
+      - engineAvailable
+      - timezone
+      - username
+    Settings:
+      type: object
+      additionalProperties: false
+      properties:
+        timezone:
+          type: string
+        username:
+          anyOf:
+          - type: string
+          - type: 'null'
+    PGNImport:
+      type: object
+      additionalProperties: false
+      properties:
+        pgn:
+          type: string
+          minLength: 1
+        playerColor:
+          "$ref": "#/components/schemas/Color"
+      required:
+      - pgn
+    PGNResult:
+      type: object
+      additionalProperties: false
+      properties:
+        gameId:
+          type: string
+          minLength: 1
+        existing:
+          type: boolean
+      required:
+      - gameId
+      - existing
+    ArchiveImport:
+      type: object
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          minLength: 1
+        older:
+          type: boolean
+      required:
+      - username
+    JobLink:
+      type: object
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+          minLength: 1
+      required:
+      - jobId
+    ImportCounts:
+      type: object
+      additionalProperties: false
+      properties:
+        imported:
+          type: integer
+          minimum: 0
+        existing:
+          type: integer
+          minimum: 0
+        skipped:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+      required:
+      - imported
+      - existing
+      - skipped
+      - failed
+    Job:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+        kind:
+          type: string
+          enum:
+          - chesscom
+          - analysis
+        state:
+          type: string
+          enum:
+          - queued
+          - running
+          - completed
+          - failed
+          - cancelled
+        gameId:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+        completed:
+          type: integer
+          minimum: 0
+        total:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+        phase:
+          type: string
+        error:
+          anyOf:
+          - "$ref": "#/components/schemas/Error"
+          - type: 'null'
+        counts:
+          anyOf:
+          - "$ref": "#/components/schemas/ImportCounts"
+          - type: 'null'
+      required:
+      - id
+      - kind
+      - state
+      - gameId
+      - completed
+      - total
+      - phase
+      - error
+      - counts
+    Jobs:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Job"
+      required:
+      - items
+    Move:
+      type: object
+      additionalProperties: false
+      properties:
+        ply:
+          type: integer
+          minimum: 1
+        uci:
+          type: string
+          pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"
+        san:
+          type: string
+        fen:
+          type: string
+      required:
+      - ply
+      - uci
+      - san
+      - fen
+    GameSummary:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+        white:
+          type: string
+        black:
+          type: string
+        result:
+          type: string
+          enum:
+          - 1-0
+          - 0-1
+          - 1/2-1/2
+        playerColor:
+          anyOf:
+          - "$ref": "#/components/schemas/Color"
+          - type: 'null'
+        playedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        timeClass:
+          anyOf:
+          - type: string
+          - type: 'null'
+        timeControl:
+          description: PGN time control, such as 600+5 for ten minutes with a five second increment.
+          anyOf:
+          - type: string
+          - type: 'null'
+        rated:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        rating:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        source:
+          type: string
+          enum:
+          - pgn
+          - chesscom
+        reviewStatus:
+          type: string
+          enum:
+          - unreviewed
+          - in_progress
+          - complete
+      required:
+      - id
+      - white
+      - black
+      - result
+      - playerColor
+      - playedAt
+      - timeClass
+      - timeControl
+      - rated
+      - rating
+      - source
+      - reviewStatus
+    Game:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+        white:
+          type: string
+        black:
+          type: string
+        result:
+          type: string
+          enum:
+          - 1-0
+          - 0-1
+          - 1/2-1/2
+        playerColor:
+          anyOf:
+          - "$ref": "#/components/schemas/Color"
+          - type: 'null'
+        playedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        timeClass:
+          anyOf:
+          - type: string
+          - type: 'null'
+        timeControl:
+          description: PGN time control, such as 600+5 for ten minutes with a five second increment.
+          anyOf:
+          - type: string
+          - type: 'null'
+        rated:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        rating:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        source:
+          type: string
+          enum:
+          - pgn
+          - chesscom
+        reviewStatus:
+          type: string
+          enum:
+          - unreviewed
+          - in_progress
+          - complete
+        initialFen:
+          type: string
+        moves:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Move"
+        pgn:
+          type: string
+      required:
+      - id
+      - white
+      - black
+      - result
+      - playerColor
+      - playedAt
+      - timeClass
+      - timeControl
+      - rated
+      - rating
+      - source
+      - reviewStatus
+      - initialFen
+      - moves
+      - pgn
+    GameList:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/GameSummary"
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+    GameColor:
+      type: object
+      additionalProperties: false
+      properties:
+        playerColor:
+          "$ref": "#/components/schemas/Color"
+      required:
+      - playerColor
+    AnalysisPoint:
+      type: object
+      additionalProperties: false
+      properties:
+        ply:
+          type: integer
+          minimum: 0
+        centipawns:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        mate:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        expectedScore:
+          anyOf:
+          - type: number
+            minimum: 0
+            maximum: 1
+          - type: 'null'
+      required:
+      - ply
+      - centipawns
+      - mate
+      - expectedScore
+    Analysis:
+      type: object
+      additionalProperties: false
+      properties:
+        gameId:
+          type: string
+          minLength: 1
+        perspective:
+          type: string
+          enum:
+          - white
+        points:
+          type: array
+          items:
+            "$ref": "#/components/schemas/AnalysisPoint"
+      required:
+      - gameId
+      - perspective
+      - points
+    ReviewMoment:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+        promptId:
+          type: string
+          minLength: 1
+        ply:
+          type: integer
+          minimum: 0
+        addressed:
+          type: boolean
+        attemptId:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+        theme:
+          anyOf:
+          - type: string
+          - type: 'null'
+        useful:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        skipReason:
+          anyOf:
+          - type: string
+          - type: 'null'
+        exerciseId:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+      required:
+      - id
+      - promptId
+      - ply
+      - addressed
+      - attemptId
+      - theme
+      - useful
+      - skipReason
+      - exerciseId
+    Review:
+      type: object
+      additionalProperties: false
+      properties:
+        gameId:
+          type: string
+          minLength: 1
+        complete:
+          type: boolean
+        moments:
+          type: array
+          items:
+            "$ref": "#/components/schemas/ReviewMoment"
+      required:
+      - gameId
+      - complete
+      - moments
+    MomentEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        theme:
+          anyOf:
+          - type: string
+          - type: 'null'
+        useful:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        skipReason:
+          anyOf:
+          - type: string
+          - type: 'null'
+    Prompt:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+        fen:
+          type: string
+        side:
+          "$ref": "#/components/schemas/Color"
+        actions:
+          type: array
+          items:
+            type: string
+            enum:
+            - move
+            - reveal
+      required:
+      - id
+      - fen
+      - side
+      - actions
+    Attempt:
+      type: object
+      additionalProperties: false
+      properties:
+        requestId:
+          type: string
+          minLength: 1
+        mode:
+          type: string
+          enum:
+          - review
+          - scheduled
+          - retry
+        action:
+          type: string
+          enum:
+          - move
+          - reveal
+        move:
+          type: string
+          pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"
+        dueOccurrenceId:
+          type: string
+          minLength: 1
+      required:
+      - requestId
+      - mode
+      - action
+    Feedback:
+      type: object
+      additionalProperties: false
+      properties:
+        attemptId:
+          type: string
+          minLength: 1
+        dueOccurrenceId:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+        verdict:
+          type: string
+          enum:
+          - correct
+          - incorrect
+          - revealed
+          - ungraded
+        playedLine:
+          type: array
+          items:
+            type: string
+            pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"
+        playedSAN:
+          type: array
+          description: Display notation in the order of playedLine.
+          items:
+            type: string
+        replySource:
+          type: string
+          enum:
+          - game
+          - engine
+        betterLine:
+          type: array
+          items:
+            type: string
+            pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"
+        betterSAN:
+          type: array
+          description: Display notation in the order of betterLine.
+          items:
+            type: string
+        explanation:
+          type: string
+        nextDueDate:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+        sourceGameId:
+          type: string
+          minLength: 1
+        ply:
+          type: integer
+          minimum: 0
+      required:
+      - attemptId
+      - dueOccurrenceId
+      - verdict
+      - playedLine
+      - replySource
+      - betterLine
+      - explanation
+      - nextDueDate
+      - sourceGameId
+      - ply
+    ExerciseSave:
+      type: object
+      additionalProperties: false
+      properties:
+        momentId:
+          type: string
+          minLength: 1
+      required:
+      - momentId
+    Exercise:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+        momentId:
+          type: string
+          minLength: 1
+        dueDate:
+          type: string
+          format: date
+      required:
+      - id
+      - momentId
+      - dueDate
+    Exercises:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Exercise"
+      required:
+      - items
+    DuePrompt:
+      type: object
+      additionalProperties: false
+      properties:
+        occurrenceId:
+          type: string
+          minLength: 1
+        exerciseId:
+          type: string
+          minLength: 1
+        promptId:
+          type: string
+          minLength: 1
+        dueDate:
+          type: string
+          format: date
+      required:
+      - occurrenceId
+      - exerciseId
+      - promptId
+      - dueDate
+    DuePrompts:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/DuePrompt"
+      required:
+      - items
+    RatingPoint:
+      type: object
+      additionalProperties: false
+      properties:
+        gameId:
+          type: string
+          minLength: 1
+        playedAt:
+          type: string
+          format: date-time
+        rating:
+          type: integer
+      required:
+      - gameId
+      - playedAt
+      - rating
+    ThemeCount:
+      type: object
+      additionalProperties: false
+      properties:
+        theme:
+          type: string
+        gameCount:
+          type: integer
+          minimum: 0
+        gameIds:
+          type: array
+          items:
+            type: string
+            minLength: 1
+      required:
+      - theme
+      - gameCount
+      - gameIds
+    RapidWindow:
+      type: object
+      additionalProperties: false
+      properties:
+        gameCount:
+          type: integer
+          minimum: 0
+        reviewedCount:
+          type: integer
+          minimum: 0
+        missingRatingCount:
+          type: integer
+          minimum: 0
+        themes:
+          type: array
+          items:
+            "$ref": "#/components/schemas/ThemeCount"
+      required:
+      - gameCount
+      - reviewedCount
+      - missingRatingCount
+      - themes
+    RapidProgress:
+      type: object
+      additionalProperties: false
+      properties:
+        ratings:
+          type: array
+          items:
+            "$ref": "#/components/schemas/RatingPoint"
+        recent:
+          "$ref": "#/components/schemas/RapidWindow"
+        previous:
+          "$ref": "#/components/schemas/RapidWindow"
+        excludedMetadataCount:
+          type: integer
+          minimum: 0
+        firstTry:
+          type: object
+          additionalProperties: false
+          properties:
+            correct:
+              type: integer
+              minimum: 0
+            total:
+              type: integer
+              minimum: 0
+          required:
+          - correct
+          - total
+      required:
+      - ratings
+      - recent
+      - previous
+      - excludedMetadataCount
+      - firstTry
+    Backup:
+      type: object
+      description: Versioned local snapshot. The opaque data payload must be preserved
+        byte-for-byte when submitting restore.
+      required:
+      - version
+      - data
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        data:
+          type: object
+    RestorePreview:
+      type: object
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 1
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+      required:
+      - token
+      - counts
+    RestoreResult:
+      type: object
+      additionalProperties: false
+      properties:
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+      required:
+      - counts
+  responses:
+    Error:
+      description: Structured error. Invalid input is 400, missing or mismatched resources
+        are 404, stale state is 409, unavailable dependencies are 503.
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+          example:
+            code: not_found
+            message: The requested resource was not found.
+            retryable: false

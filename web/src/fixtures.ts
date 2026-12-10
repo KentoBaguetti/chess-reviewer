@@ -1,0 +1,57 @@
+import { initialFen } from "./chess";
+import { ApiError } from "./errors";
+import type { Color, Game, Status } from "./models";
+
+const demoGame: Game = {
+  id: "replay-demo",
+  white: "River",
+  black: "Alder",
+  result: "0-1",
+  playerColor: "white",
+  playedAt: null,
+  timeClass: null,
+  rated: null,
+  rating: null,
+  source: "pgn",
+  reviewStatus: "unreviewed",
+  initialFen,
+  pgn: '[White "River"]\n[Black "Alder"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1',
+  moves: [
+    { ply: 1, uci: "f2f3", san: "f3", fen: "rnbqkbnr/pppppppp/8/8/8/5P2/PPPPP1PP/RNBQKBNR b KQkq - 0 1" },
+    { ply: 2, uci: "e7e5", san: "e5", fen: "rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq e6 0 2" },
+    { ply: 3, uci: "g2g4", san: "g4", fen: "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq g3 0 2" },
+    { ply: 4, uci: "d8h4", san: "Qh4#", fen: "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3" },
+  ],
+};
+
+const status: Status = { version: "fixtures", engineAvailable: false, timezone: "UTC", username: null };
+
+export function fixtureRequest<T>(path: string, options: { method?: string; data?: unknown }): T {
+  const color = localStorage.getItem("chesslab.fixture.color") as Color | null;
+  const game = { ...demoGame, playerColor: color ?? demoGame.playerColor };
+  const { pgn: _pgn, initialFen: _fen, moves: _moves, ...summary } = game;
+  const pathname = path.split("?")[0];
+  let result: unknown;
+
+  if (pathname === "/status") {
+    result = status;
+  } else if (pathname === "/games") {
+    result = { items: [summary], total: 1, limit: 20, offset: 0 };
+  } else if (pathname === "/imports/pgn") {
+    if (!(options.data as { pgn: string }).pgn.includes("1. f3 e5 2. g4 Qh4#")) {
+      throw new ApiError({ code: "fixture_only", message: "Fixture mode accepts the sample game’s PGN.", retryable: false }, 400);
+    }
+    result = { gameId: game.id, existing: true };
+  } else if (pathname === `/games/${game.id}`) {
+    if (options.method === "PATCH") {
+      game.playerColor = (options.data as { playerColor: Color }).playerColor;
+      localStorage.setItem("chesslab.fixture.color", game.playerColor);
+    }
+    result = game;
+  } else if (pathname === "/jobs" || pathname === "/exercises" || pathname === "/practice/due") {
+    result = { items: [] };
+  } else {
+    throw new ApiError({ code: "not_found", message: "This item is unavailable in fixture mode.", retryable: false }, 404);
+  }
+  return result as T;
+}

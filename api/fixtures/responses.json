@@ -1,0 +1,77 @@
+{
+  "status": {
+    "version": "dev",
+    "engineAvailable": false,
+    "timezone": "America/Vancouver",
+    "username": null
+  },
+  "emptyGames": {
+    "items": [],
+    "total": 0,
+    "limit": 20,
+    "offset": 0
+  },
+  "imported": {
+    "gameId": "g1",
+    "existing": false
+  },
+  "pending": {
+    "id": "j1",
+    "kind": "analysis",
+    "state": "queued",
+    "gameId": "g1",
+    "completed": 0,
+    "total": null,
+    "phase": "queued",
+    "error": null,
+    "counts": null
+  },
+  "failed": {
+    "id": "j1",
+    "kind": "analysis",
+    "state": "failed",
+    "gameId": "g1",
+    "completed": 2,
+    "total": 5,
+    "phase": "search",
+    "error": {
+      "code": "engine_unavailable",
+      "message": "Stockfish exited during a search.",
+      "retryable": true
+    },
+    "counts": null
+  },
+  "blind": {
+    "id": "p1",
+    "fen": "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1",
+    "side": "white",
+    "actions": [
+      "move",
+      "reveal"
+    ]
+  },
+  "feedback": {
+    "attemptId": "a1",
+    "dueOccurrenceId": "d1",
+    "verdict": "correct",
+    "playedLine": [
+      "e1d1",
+      "g7g6"
+    ],
+    "playedSAN": [
+      "Rd1",
+      "g6"
+    ],
+    "replySource": "game",
+    "betterLine": [
+      "e1e8"
+    ],
+    "betterSAN": [
+      "Re8#"
+    ],
+    "explanation": "Re8 delivers checkmate. Black’s own pawns block the escape squares.",
+    "nextDueDate": "2026-12-11",
+    "sourceGameId": "g1",
+    "ply": 0
+  }
+}

@@ -44,6 +44,8 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH "+api.Prefix+"/moments/{id}", h.editMoment)
 	mux.HandleFunc("GET "+api.Prefix+"/prompts/{id}", h.prompt)
 	mux.HandleFunc("POST "+api.Prefix+"/prompts/{id}/attempts", h.submit)
+	mux.HandleFunc("POST "+api.Prefix+"/prompts/{id}/drills", h.startDrill)
+	mux.HandleFunc("POST "+api.Prefix+"/prompts/{id}/drills/{drillId}/steps", h.stepDrill)
 	mux.HandleFunc("GET "+api.Prefix+"/prompts/{id}/attempts/{attemptId}/feedback", h.feedback)
 	mux.HandleFunc("POST "+api.Prefix+"/exercises", h.saveExercise)
 	mux.HandleFunc("GET "+api.Prefix+"/exercises", h.exercises)
@@ -85,6 +87,8 @@ func write(w http.ResponseWriter, value any, err error) {
 		api.WriteError(w, http.StatusBadRequest, "invalid_backup", "This file is not a valid Chess Lab backup.", false)
 	case errors.Is(err, analysis.ErrIllegalMove):
 		api.WriteError(w, http.StatusBadRequest, "illegal_move", "Choose a legal move in this position.", false)
+	case errors.Is(err, ErrDrillUnavailable):
+		api.WriteError(w, http.StatusConflict, "drill_unavailable", "This position has a one-move exercise.", false)
 	case errors.As(err, &failure):
 		status := http.StatusConflict
 		if failure.Retryable {
@@ -170,17 +174,26 @@ func (h *HTTP) zone(ctx context.Context) (*time.Location, error) {
 var validMove = regexp.MustCompile(`^[a-h][1-8][a-h][1-8][qrbn]?$`)
 
 func validSubmission(input Submission) bool {
-	if len(input.RequestID) == 0 || len(input.RequestID) > 128 || len(input.DueOccurrenceID) > 128 {
+	return validAttemptScope(input.RequestID, input.Mode, input.DueOccurrenceID) &&
+		validAction(input.Action, input.Move)
+}
+
+func validAttemptScope(requestID, mode, occurrenceID string) bool {
+	if !validRequestID(requestID) || len(occurrenceID) > 128 {
 		return false
 	}
-	if input.Mode != "review" && input.Mode != "scheduled" && input.Mode != "retry" {
+	if mode != "review" && mode != "scheduled" && mode != "retry" {
 		return false
 	}
-	if (input.Mode == "scheduled") != (input.DueOccurrenceID != "") {
-		return false
-	}
-	return (input.Action == "move" && validMove.MatchString(input.Move)) ||
-		(input.Action == "reveal" && input.Move == "")
+	return (mode == "scheduled") == (occurrenceID != "")
+}
+
+func validRequestID(id string) bool {
+	return len(id) > 0 && len(id) <= 128 && !strings.HasPrefix(id, "drill:")
+}
+
+func validAction(action, move string) bool {
+	return (action == "move" && validMove.MatchString(move)) || (action == "reveal" && move == "")
 }
 
 func (h *HTTP) submit(w http.ResponseWriter, r *http.Request) {
@@ -235,13 +248,91 @@ func (h *HTTP) submit(w http.ResponseWriter, r *http.Request) {
 			verdict = analysis.Ungraded
 		}
 	}
+	feedback, err := h.store.RecordAttempt(ctx, promptID, input, zone, h.explain(evidence, verdict))
+	write(w, feedback, err)
+}
+
+func (h *HTTP) explain(evidence analysis.Evidence, verdict string) Feedback {
 	explanation := h.coach.Explain(evidence)
-	feedback, err := h.store.RecordAttempt(ctx, promptID, input, zone, Feedback{
+	return Feedback{
 		Verdict: verdict, PlayedLine: explanation.PlayedLine, PlayedSAN: explanation.PlayedSAN,
 		ReplySource: explanation.ReplySource, BetterLine: explanation.BetterLine, BetterSAN: explanation.BetterSAN,
 		Explanation: explanation.Explanation,
-	})
-	write(w, feedback, err)
+	}
+}
+
+func (h *HTTP) startDrill(w http.ResponseWriter, r *http.Request) {
+	var input DrillStart
+	if !api.Decode(w, r, &input) {
+		return
+	}
+	if !validAttemptScope(input.RequestID, input.Mode, input.DueOccurrenceID) {
+		api.WriteError(w, http.StatusBadRequest, "invalid_drill", "Start a drill with a valid request ID and practice mode.", false)
+		return
+	}
+	zone, err := h.zone(r.Context())
+	if err != nil {
+		write(w, nil, err)
+		return
+	}
+	view, err := h.store.StartDrill(r.Context(), r.PathValue("id"), input, zone)
+	write(w, view, err)
+}
+
+func (h *HTTP) stepDrill(w http.ResponseWriter, r *http.Request) {
+	var input DrillStep
+	if !api.Decode(w, r, &input) {
+		return
+	}
+	if !validRequestID(input.RequestID) || input.Version < 0 || len(input.DueOccurrenceID) > 128 || !validAction(input.Action, input.Move) {
+		api.WriteError(w, http.StatusBadRequest, "invalid_drill_step", "Submit a move or reveal with the current drill version.", false)
+		return
+	}
+	ctx, promptID, id := r.Context(), r.PathValue("id"), r.PathValue("drillId")
+	current, repeated, err := readDrill(ctx, h.store.db, promptID, id, input)
+	if err != nil || repeated {
+		write(w, current.view, err)
+		return
+	}
+	zone, err := h.zone(ctx)
+	if err != nil {
+		write(w, nil, err)
+		return
+	}
+	evidence, err := h.store.drillEvidence(ctx, h.store.db, promptID, current.mode, current.occurrenceID, zone)
+	if err != nil {
+		if errors.Is(err, ErrConflict) {
+			latest, wasRepeated, _ := readDrill(ctx, h.store.db, promptID, id, input)
+			if wasRepeated {
+				write(w, latest.view, nil)
+				return
+			}
+		}
+		write(w, nil, err)
+		return
+	}
+	turn := analysis.DrillTurn{Verdict: "revealed", Message: "You revealed the answer before finishing the goal."}
+	if input.Action == "move" {
+		gradeCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+		turn, err = h.analysis.analyzer.PlayTurn(gradeCtx, evidence, current.view.Goal, current.view.Line, current.view.FEN, input.Move)
+		if errors.Is(err, analysis.ErrIllegalMove) {
+			write(w, nil, err)
+			return
+		}
+		if err != nil {
+			slog.Warn("unable to verify play-it-out move", "error", err)
+			api.WriteError(w, http.StatusServiceUnavailable, "drill_engine_unavailable", "Stockfish couldn’t verify this move. Retry from the same position.", true)
+			return
+		}
+	}
+	var feedback Feedback
+	if turn.Verdict != "" {
+		feedback = h.explain(evidence, turn.Verdict)
+		feedback.Explanation = turn.Message + " " + feedback.Explanation
+	}
+	view, err := h.store.advanceDrill(ctx, promptID, id, input, zone, turn, feedback)
+	write(w, view, err)
 }
 
 func (h *HTTP) saveExercise(w http.ResponseWriter, r *http.Request) {
@@ -270,7 +361,7 @@ type list[T any] struct {
 
 func (h *HTTP) exercises(w http.ResponseWriter, r *http.Request) {
 	items, err := h.store.Exercises(r.Context())
-	write(w, list[Exercise]{items}, err)
+	write(w, list[SavedExercise]{items}, err)
 }
 
 func (h *HTTP) due(w http.ResponseWriter, r *http.Request) {

@@ -29,7 +29,10 @@ func NewStore(db *sql.DB, now func() time.Time) *Store {
 }
 
 func (s *Store) Migrate(ctx context.Context, apply func(context.Context, int, string) error) error {
-	return apply(ctx, 2, strings.Join(workflowSchema, ";\n"))
+	if err := apply(ctx, 2, strings.Join(workflowSchema, ";\n")); err != nil {
+		return err
+	}
+	return apply(ctx, 4, drillSchema)
 }
 
 var workflowSchema = []string{

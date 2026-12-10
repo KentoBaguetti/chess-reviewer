@@ -97,7 +97,7 @@ export interface Prompt {
   id: string;
   fen: string;
   side: Color;
-  actions: ("move" | "reveal")[];
+  actions: ("move" | "reveal" | "play_out")[];
 }
 
 export interface Attempt {
@@ -121,12 +121,35 @@ export interface Feedback {
   nextDueDate: string | null;
   sourceGameId: string;
   ply: number;
+  drill?: DrillSummary;
 }
+
+export interface DrillSummary {
+  goal: { kind: "mate" | "line"; moves: number };
+  line: Move[];
+}
+
+export interface Drill extends DrillSummary {
+  id: string;
+  version: number;
+  fen: string;
+  feedback?: Feedback;
+}
+
+export type DrillStart = Pick<Attempt, "requestId" | "mode" | "dueOccurrenceId">;
+export type DrillStep = Omit<Attempt, "mode"> & { version: number };
 
 export interface Exercise {
   id: string;
   momentId: string;
   dueDate: string;
+}
+
+export interface SavedExercise extends Exercise {
+  gameId: string;
+  white: string;
+  black: string;
+  ply: number;
 }
 
 export interface DueOccurrence {

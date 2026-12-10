@@ -4,7 +4,7 @@ import { api } from "../api";
 import { variationPositions } from "../chess";
 import { ApiError } from "../errors";
 import { matchesFeedbackScope } from "../feedback";
-import type { Attempt, Color, Feedback, Prompt } from "../models";
+import type { Attempt, Color, Drill, Feedback, Prompt } from "../models";
 import { Link } from "../navigation";
 import { Board } from "./Board";
 import { ErrorNotice, Loading } from "./States";
@@ -18,7 +18,7 @@ const verdicts: Record<Feedback["verdict"], string> = {
 
 interface PromptSessionProps {
   prompt: Prompt;
-  mode: "review" | "scheduled";
+  mode: Attempt["mode"];
   dueOccurrenceId?: string;
   previousAttemptId?: string;
   onStale?: () => void;
@@ -36,6 +36,8 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
   const [submittingError, setSubmittingError] = useState<unknown>();
   const [failedAttempt, setFailedAttempt] = useState<Attempt>();
   const [playedMove, setPlayedMove] = useState<string>();
+  const [drill, setDrill] = useState<Drill>();
+  const [drillRetry, setDrillRetry] = useState<() => void>();
   const busy = useRef(false);
   const active = useRef(true);
 
@@ -101,38 +103,103 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
     });
   }
 
+  const occurrence = attemptMode === "scheduled" ? dueOccurrenceId : undefined;
+
+  async function submitDrill(operation: () => Promise<Drill>, move?: string) {
+    if (busy.current || feedback) return;
+    busy.current = true;
+    setPending(true);
+    setSubmittingError(undefined);
+    setDrillRetry(undefined);
+    setPlayedMove(move);
+    try {
+      const result = await operation();
+      if (!active.current) return;
+      if (result.feedback && !matchesFeedbackScope(result.feedback, occurrence)) {
+        throw new ApiError({ code: "scope_mismatch", message: "The answer belongs to a different attempt.", retryable: false }, 409);
+      }
+      setPlayedMove(undefined);
+      setDrill(result);
+      if (result.feedback) {
+        setFeedback(result.feedback);
+        onFeedback?.(result.feedback, attemptMode);
+      }
+    } catch (problem) {
+      if (!active.current) return;
+      setPlayedMove(undefined);
+      setSubmittingError(problem);
+      if (!(problem instanceof ApiError) || problem.retryable) {
+        setDrillRetry(() => () => { void submitDrill(operation, move); });
+      }
+    } finally {
+      busy.current = false;
+      if (active.current) setPending(false);
+    }
+  }
+
+  function startDrill() {
+    const input = { requestId: crypto.randomUUID(), mode: attemptMode, dueOccurrenceId: occurrence };
+    void submitDrill(() => api.startDrill(prompt.id, input));
+  }
+
+  function play(action: Attempt["action"], move?: string) {
+    if (!drill) {
+      startAttempt(action, move);
+      return;
+    }
+    const input = { requestId: crypto.randomUUID(), version: drill.version, action, move, dueOccurrenceId: occurrence };
+    void submitDrill(() => api.drillStep(prompt.id, drill.id, input), move);
+  }
+
   const stale = mode === "scheduled" && Boolean(onStale) && submittingError instanceof ApiError && submittingError.status === 409;
-  const playedPosition = playedMove && variationPositions(prompt.fen, [playedMove])[1];
+  const basePosition = drill?.fen ?? prompt.fen;
+  const playedPosition = playedMove && variationPositions(basePosition, [playedMove])[1];
+  const positionPly = (drill?.line.length ?? 0) + (playedPosition ? 1 : 0);
+  const locked = pending || stale || Boolean(failedAttempt || drillRetry);
 
   if (loadingPast) return <Loading text="Loading your answer…" />;
 
   return <div className="prompt-session">
     <div className="prompt-board">
       <header className="section-heading">
-        <h2>{attemptMode === "retry" ? "Practice retry" : "Find your move"}</h2>
-        <span>{prompt.side === "white" ? "White" : "Black"} to move</span>
+        <h2>{drill ? "Play it out" : attemptMode === "retry" ? "Practice retry" : "Find your move"}</h2>
+        <span>{drill && pending && playedMove ? "Stockfish to move" : `${prompt.side === "white" ? "White" : "Black"}${feedback ? "" : " to move"}`}</span>
       </header>
-      <Board fen={playedPosition || prompt.fen} orientation={prompt.side}
-        lastMove={playedPosition ? playedMove : undefined} ply={playedPosition ? 1 : 0}
-        onMove={feedback ? undefined : (move) => startAttempt("move", move)} busy={pending || stale || Boolean(failedAttempt)} />
+      {drill && <div className="drill-goal">
+        <strong>{drill.goal.kind === "mate" ? `Deliver mate in ${drill.goal.moves} moves` : `Play ${drill.goal.moves} strong moves`}</strong>
+        {!feedback && <span>Move {Math.floor(drill.line.length / 2) + 1} of {drill.goal.moves}</span>}
+      </div>}
+      <Board fen={playedPosition || basePosition} orientation={prompt.side}
+        lastMove={playedPosition ? playedMove : drill?.line.at(-1)?.uci} ply={positionPly}
+        onMove={feedback ? undefined : (move) => play("move", move)} busy={locked} />
+      {drill && drill.line.length > 0 && <p className="drill-line" aria-label="Moves played">
+        {drill.line.map(({ san }) => san).join(" · ")}
+      </p>}
       <div className="action-row prompt-controls">
+        {!feedback && !drill && prompt.actions.includes("play_out") &&
+          <button type="button" className="primary" disabled={locked} onClick={startDrill}>Play it out</button>}
         {!feedback && prompt.actions.includes("reveal") &&
-          <button type="button" className="secondary" disabled={pending || stale || Boolean(failedAttempt)}
-            onClick={() => startAttempt("reveal")}>Reveal answer</button>}
+          <button type="button" className="secondary" disabled={locked} onClick={() => play("reveal")}>Reveal answer</button>}
+        {!feedback && drill && <button type="button" className="text-button" disabled={pending || stale} onClick={() => {
+          setDrill(undefined);
+          setDrillRetry(undefined);
+          setSubmittingError(undefined);
+        }}>Back to single move</button>}
         {feedback && <button type="button" className="secondary" onClick={() => {
           setAttemptMode(feedback.verdict === "ungraded" ? mode : "retry");
           setFeedback(undefined);
           setPlayedMove(undefined);
+          setDrill(undefined);
           setSubmittingError(undefined);
         }}>{feedback.verdict === "ungraded" ? "Try a different move" : "Retry position"}</button>}
-        {pending && <span className="muted" role="status">Checking your move…</span>}
+        {pending && <span className="muted" role="status">{drill ? "Stockfish is checking the continuation…" : playedMove ? "Checking your move…" : "Loading…"}</span>}
       </div>
       {priorError !== undefined && <ErrorNotice error={priorError} retry={() => {
         setLoadingPast(true);
         setReload((value) => value + 1);
       }} />}
       {submittingError !== undefined && <ErrorNotice error={submittingError}
-        retry={stale ? onStale : failedAttempt ? () => { void submit(failedAttempt); } : undefined} retryLabel={stale ? "Refresh practice queue" : undefined} />}
+        retry={stale ? onStale : drillRetry ?? (failedAttempt ? () => { void submit(failedAttempt); } : undefined)} retryLabel={stale ? "Refresh practice queue" : undefined} />}
       {children?.(feedback)}
     </div>
     {feedback && <FeedbackPanel key={feedback.attemptId} feedback={feedback} prompt={prompt} />}
@@ -144,6 +211,9 @@ function FeedbackPanel({ feedback, prompt }: { feedback: Feedback; prompt: Promp
     <div className={`verdict verdict-${feedback.verdict}`} role="status">{verdicts[feedback.verdict]}</div>
     <p>{feedback.explanation}</p>
     {feedback.nextDueDate && <p className="due-note">Next due {formatDueDate(feedback.nextDueDate)}</p>}
+    {feedback.drill && feedback.drill.line.length > 0 && <p className="drill-line">
+      <strong>Your continuation</strong> {feedback.drill.line.map(({ san }) => san).join(" · ")}
+    </p>}
     <div className="variations">
       <Variation fen={prompt.fen} orientation={prompt.side}
         title={feedback.replySource === "game" ? "Played in the game" : "Played move and engine reply"}

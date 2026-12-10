@@ -444,6 +444,43 @@ paths:
                 ply: 0
         default:
           "$ref": "#/components/responses/Error"
+  "/prompts/{id}/drills":
+    post:
+      summary: Start or resume a short continuation drill
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/DrillStart"}
+      responses:
+        '200':
+          description: Current position and goal without future moves
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Drill"}
+        default:
+          "$ref": "#/components/responses/Error"
+  "/prompts/{id}/drills/{drillId}/steps":
+    post:
+      summary: Submit one move or reveal at the current drill version
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: drillId, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/DrillStep"}
+      responses:
+        '200':
+          description: Current position after any reply. Feedback is returned only at the end.
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Drill"}
+        default:
+          "$ref": "#/components/responses/Error"
   "/moments/{id}":
     patch:
       summary: Edit theme, usefulness or skip reason
@@ -1099,6 +1136,7 @@ components:
             enum:
             - move
             - reveal
+            - play_out
       required:
       - id
       - fen
@@ -1132,6 +1170,49 @@ components:
       - requestId
       - mode
       - action
+    DrillStart:
+      type: object
+      additionalProperties: false
+      required: [requestId, mode]
+      properties:
+        requestId: {type: string, minLength: 1, maxLength: 128}
+        mode: {type: string, enum: [review, scheduled, retry]}
+        dueOccurrenceId: {type: string, description: Required for scheduled practice.}
+    DrillStep:
+      type: object
+      additionalProperties: false
+      required: [requestId, version, action]
+      properties:
+        requestId: {type: string, minLength: 1, maxLength: 128}
+        version: {type: integer, minimum: 0}
+        action: {type: string, enum: [move, reveal]}
+        move: {type: string, pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"}
+        dueOccurrenceId: {type: string, description: Must match the scheduled drill occurrence.}
+    DrillGoal:
+      type: object
+      additionalProperties: false
+      required: [kind, moves]
+      properties:
+        kind: {type: string, enum: [mate, line]}
+        moves: {type: integer, minimum: 2, maximum: 3}
+    DrillSummary:
+      type: object
+      additionalProperties: false
+      required: [goal, line]
+      properties:
+        goal: {"$ref": "#/components/schemas/DrillGoal"}
+        line: {type: array, items: {"$ref": "#/components/schemas/Move"}}
+    Drill:
+      type: object
+      additionalProperties: false
+      required: [id, version, fen, goal, line]
+      properties:
+        id: {type: string}
+        version: {type: integer, minimum: 0}
+        fen: {type: string}
+        goal: {"$ref": "#/components/schemas/DrillGoal"}
+        line: {type: array, items: {"$ref": "#/components/schemas/Move"}}
+        feedback: {"$ref": "#/components/schemas/Feedback"}
     Feedback:
       type: object
       additionalProperties: false
@@ -1183,6 +1264,8 @@ components:
           - type: string
             format: date
           - type: 'null'
+        drill:
+          "$ref": "#/components/schemas/DrillSummary"
         sourceGameId:
           type: string
           minLength: 1
@@ -1226,6 +1309,18 @@ components:
       - id
       - momentId
       - dueDate
+    SavedExercise:
+      type: object
+      additionalProperties: false
+      required: [id, momentId, dueDate, gameId, white, black, ply]
+      properties:
+        id: {type: string}
+        momentId: {type: string}
+        dueDate: {type: string, format: date}
+        gameId: {type: string}
+        white: {type: string}
+        black: {type: string}
+        ply: {type: integer, minimum: 0}
     Exercises:
       type: object
       additionalProperties: false
@@ -1233,7 +1328,7 @@ components:
         items:
           type: array
           items:
-            "$ref": "#/components/schemas/Exercise"
+            "$ref": "#/components/schemas/SavedExercise"
       required:
       - items
     DuePrompt:

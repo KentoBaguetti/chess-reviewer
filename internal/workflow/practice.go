@@ -16,6 +16,14 @@ type Exercise struct {
 	DueDate  string `json:"dueDate"`
 }
 
+type SavedExercise struct {
+	Exercise
+	GameID string `json:"gameId"`
+	White  string `json:"white"`
+	Black  string `json:"black"`
+	Ply    int    `json:"ply"`
+}
+
 type DuePrompt struct {
 	OccurrenceID string `json:"occurrenceId"`
 	ExerciseID   string `json:"exerciseId"`
@@ -62,16 +70,18 @@ func (s *Store) SaveExercise(ctx context.Context, momentID string, zone *time.Lo
 	return exercise, tx.Commit()
 }
 
-func (s *Store) Exercises(ctx context.Context) ([]Exercise, error) {
-	items := []Exercise{}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,moment_id,due_date FROM lab_exercises ORDER BY due_date,id")
+func (s *Store) Exercises(ctx context.Context) ([]SavedExercise, error) {
+	items := []SavedExercise{}
+	rows, err := s.db.QueryContext(ctx, `SELECT e.id,e.moment_id,e.due_date,g.id,g.white,g.black,m.ply
+		FROM lab_exercises e JOIN lab_moments m ON m.id=e.moment_id JOIN games g ON g.id=m.game_id
+		ORDER BY e.due_date,e.id`)
 	if err != nil {
 		return items, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var item Exercise
-		if err := rows.Scan(&item.ID, &item.MomentID, &item.DueDate); err != nil {
+		var item SavedExercise
+		if err := rows.Scan(&item.ID, &item.MomentID, &item.DueDate, &item.GameID, &item.White, &item.Black, &item.Ply); err != nil {
 			return items, err
 		}
 		items = append(items, item)
@@ -106,18 +116,19 @@ type Submission struct {
 }
 
 type Feedback struct {
-	AttemptID       string   `json:"attemptId"`
-	DueOccurrenceID *string  `json:"dueOccurrenceId"`
-	Verdict         string   `json:"verdict"`
-	PlayedLine      []string `json:"playedLine"`
-	PlayedSAN       []string `json:"playedSAN,omitempty"`
-	ReplySource     string   `json:"replySource"`
-	BetterLine      []string `json:"betterLine"`
-	BetterSAN       []string `json:"betterSAN,omitempty"`
-	Explanation     string   `json:"explanation"`
-	NextDueDate     *string  `json:"nextDueDate"`
-	SourceGameID    string   `json:"sourceGameId"`
-	Ply             int      `json:"ply"`
+	AttemptID       string        `json:"attemptId"`
+	DueOccurrenceID *string       `json:"dueOccurrenceId"`
+	Verdict         string        `json:"verdict"`
+	PlayedLine      []string      `json:"playedLine"`
+	PlayedSAN       []string      `json:"playedSAN,omitempty"`
+	ReplySource     string        `json:"replySource"`
+	BetterLine      []string      `json:"betterLine"`
+	BetterSAN       []string      `json:"betterSAN,omitempty"`
+	Explanation     string        `json:"explanation"`
+	NextDueDate     *string       `json:"nextDueDate"`
+	SourceGameID    string        `json:"sourceGameId"`
+	Ply             int           `json:"ply"`
+	Drill           *DrillSummary `json:"drill,omitempty"`
 }
 
 func priorAttempt(ctx context.Context, db querier, promptID string, submission Submission) (Feedback, error) {
@@ -192,6 +203,14 @@ func (s *Store) RecordAttempt(ctx context.Context, promptID string, submission S
 		return Feedback{}, err
 	}
 	defer tx.Rollback()
+	result, err := s.recordAttempt(ctx, tx, promptID, submission, zone, feedback)
+	if err != nil {
+		return Feedback{}, err
+	}
+	return result, tx.Commit()
+}
+
+func (s *Store) recordAttempt(ctx context.Context, tx *sql.Tx, promptID string, submission Submission, zone *time.Location, feedback Feedback) (Feedback, error) {
 	prior, err := priorAttempt(ctx, tx, promptID, submission)
 	if !errors.Is(err, ErrNotFound) {
 		return prior, err
@@ -248,5 +267,5 @@ func (s *Store) RecordAttempt(ctx context.Context, promptID string, submission S
 	if err != nil {
 		return Feedback{}, err
 	}
-	return feedback, tx.Commit()
+	return feedback, nil
 }

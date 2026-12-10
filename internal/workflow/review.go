@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+
+	"chesslab/internal/analysis"
 )
 
 type Review struct {
@@ -164,13 +166,24 @@ type Prompt struct {
 
 func (s *Store) Prompt(ctx context.Context, id string) (Prompt, error) {
 	prompt := Prompt{ID: id, Actions: []string{"move", "reveal"}}
-	err := s.db.QueryRowContext(ctx, `SELECT m.fen,m.side FROM lab_moments m
+	var raw string
+	err := s.db.QueryRowContext(ctx, `SELECT m.fen,m.side,m.evidence FROM lab_moments m
 		WHERE m.id=? AND (
 			EXISTS (SELECT 1 FROM lab_exercises e WHERE e.moment_id=m.id)
 			OR EXISTS (SELECT 1 FROM lab_analysis a JOIN games g ON g.id=a.game_id AND g.player_color=a.player_color
 				WHERE a.game_id=m.game_id AND a.revision=m.revision)
-		)`, id).Scan(&prompt.FEN, &prompt.Side)
-	return prompt, notFound(err)
+		)`, id).Scan(&prompt.FEN, &prompt.Side, &raw)
+	if err != nil {
+		return prompt, notFound(err)
+	}
+	var evidence analysis.Evidence
+	if err := json.Unmarshal([]byte(raw), &evidence); err != nil {
+		return prompt, err
+	}
+	if _, available := analysis.GoalFor(evidence); available {
+		prompt.Actions = append(prompt.Actions, "play_out")
+	}
+	return prompt, nil
 }
 
 func readFeedback(raw string) (Feedback, error) {

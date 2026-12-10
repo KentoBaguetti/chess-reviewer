@@ -60,6 +60,7 @@ var snapshotTables = []snapshotTable{
 	{"lab_moments", "id,game_id,revision,ply,fen,side,evidence,theme,useful,skip_reason"},
 	{"lab_exercises", "id,moment_id,due_date,step,occurrence_id"},
 	{"lab_attempts", "id,request_id,moment_id,mode,occurrence_id,consumes_occurrence,request,response,created_at"},
+	{"lab_drills", "id,moment_id,start_id,mode,occurrence_id,active,state,last_request"},
 }
 
 var snapshotIntegerFields = map[string][]string{
@@ -68,10 +69,11 @@ var snapshotIntegerFields = map[string][]string{
 	"lab_moments":   {"ply", "useful"},
 	"lab_exercises": {"step"},
 	"lab_attempts":  {"consumes_occurrence"},
+	"lab_drills":    {"active"},
 }
 
 func readSnapshot(ctx context.Context, tx *sql.Tx) (Snapshot, error) {
-	backup := Snapshot{Version: 1, Data: make(map[string][][]any, len(snapshotTables))}
+	backup := Snapshot{Version: 2, Data: make(map[string][][]any, len(snapshotTables))}
 	for _, table := range snapshotTables {
 		data, err := readTable(ctx, tx, table)
 		if err != nil {
@@ -124,7 +126,12 @@ func decodeSnapshot(raw []byte) (Snapshot, error) {
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return snapshot, ErrInvalidBackup
 	}
-	if snapshot.Version != 1 || len(snapshot.Data) != len(snapshotTables) {
+	if snapshot.Version == 1 && len(snapshot.Data) == len(snapshotTables)-1 {
+		if _, exists := snapshot.Data["lab_drills"]; !exists {
+			snapshot.Data["lab_drills"] = [][]any{}
+		}
+	}
+	if (snapshot.Version != 1 && snapshot.Version != 2) || len(snapshot.Data) != len(snapshotTables) {
 		return snapshot, ErrInvalidBackup
 	}
 	for _, table := range snapshotTables {
@@ -172,7 +179,7 @@ func validateSnapshotContent(snapshot Snapshot) error {
 	jsonFields := map[string][]string{
 		"games": {"moves_json"}, "jobs": {"error_json", "counts_json", "input_json", "checkpoint_json"},
 		"lab_analysis": {"graph"}, "lab_checkpoints": {"result"}, "lab_moments": {"evidence"},
-		"lab_attempts": {"request", "response"},
+		"lab_attempts": {"request", "response"}, "lab_drills": {"state", "last_request"},
 	}
 	for _, table := range snapshotTables {
 		columns := strings.Split(table.columns, ",")

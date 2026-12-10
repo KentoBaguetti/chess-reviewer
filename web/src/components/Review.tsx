@@ -3,7 +3,7 @@ import { api } from "../api";
 import type { Exercise, Moment, Review as ReviewData } from "../models";
 import { Link } from "../navigation";
 import { useResource } from "../resources";
-import { PromptSession } from "./Prompt";
+import { formatDueDate, PromptSession } from "./Prompt";
 import { EmptyState, ErrorNotice, LoadState } from "./States";
 
 export function Review({ gameId }: { gameId: string }) {
@@ -143,6 +143,7 @@ function MomentActions({ moment, revealed, onChange, onNext }:
         onClick={() => { void save(); }}>{exercise || moment.exerciseId ? "Saved to practice" : "Save to practice"}</button>}
       {onNext && <button type="button" className="secondary" onClick={onNext}>Next position</button>}
     </div>
+    {exercise && <p className="muted" role="status">Due {formatDueDate(exercise.dueDate)}. <Link href="/practice">View saved exercises</Link></p>}
     {error !== undefined && <ErrorNotice error={error} />}
   </div>;
 }

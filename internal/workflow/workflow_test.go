@@ -39,6 +39,11 @@ type practiceTestApp struct {
 
 func newPracticeTestApp(t *testing.T, dir string, now func() time.Time) practiceTestApp {
 	t.Helper()
+	return practiceAppWithEngine(t, dir, now, savedEvidenceEngine{})
+}
+
+func practiceAppWithEngine(t *testing.T, dir string, now func() time.Time, engine analysis.Engine) practiceTestApp {
+	t.Helper()
 	ctx := context.Background()
 	db, err := sqlite.Open(ctx, dir)
 	if err != nil {
@@ -51,7 +56,7 @@ func newPracticeTestApp(t *testing.T, dir string, now func() time.Time) practice
 	}
 	manager := jobs.NewManager(db.DB())
 	router := api.New(db, manager, api.Config{Version: "test"})
-	workflow := NewHTTP(store, db, manager, NewAnalysisJobs(store, db, savedEvidenceEngine{}))
+	workflow := NewHTTP(store, db, manager, NewAnalysisJobs(store, db, engine))
 	workflow.Register(router.Mux)
 	return practiceTestApp{db, store, workflow.Handler(router)}
 }
@@ -190,12 +195,20 @@ func TestReviewPracticeAndRestore(t *testing.T) {
 	if got := decodeResponse[list[DuePrompt]](t, send(handler, "GET", "/practice/due", nil, ""), 200); len(got.Items) != 0 {
 		t.Fatalf("practice before due date: %+v", got)
 	}
+	saved := decodeResponse[list[SavedExercise]](t, send(handler, "GET", "/exercises", nil, ""), 200)
+	if len(saved.Items) != 1 || saved.Items[0].Exercise != exercise || saved.Items[0].GameID != gameID {
+		t.Fatalf("newly saved exercise is missing from the bank: %+v", saved)
+	}
 	if err := app.sql.Close(); err != nil {
 		t.Fatal(err)
 	}
 	now = now.AddDate(0, 0, 1)
 	app = newPracticeTestApp(t, dir, clock)
 	handler = app.handler
+	reopened := decodeResponse[list[SavedExercise]](t, send(handler, "GET", "/exercises", nil, ""), 200)
+	if len(reopened.Items) != 1 || reopened.Items[0] != saved.Items[0] {
+		t.Fatalf("saved exercise did not survive restart: %+v", reopened)
+	}
 	due := onlyDue(t, handler)
 	assertBlind(t, handler, promptPath)
 	assertNoFeedback(t, handler, attemptPath, reviewFeedback.AttemptID, due.OccurrenceID)
@@ -243,13 +256,16 @@ func TestReviewPracticeAndRestore(t *testing.T) {
 	}
 
 	snapshotResponse := send(handler, "GET", "/backup", nil, "")
-	decodeResponse[Snapshot](t, snapshotResponse, 200)
+	legacy := decodeResponse[Snapshot](t, snapshotResponse, 200)
 	snapshot := append([]byte{}, snapshotResponse.Body.Bytes()...)
 	newDir := t.TempDir()
 	fresh := newPracticeTestApp(t, newDir, clock).handler
 	if invalid := send(fresh, "POST", "/restore/preview", []byte(`{"version":1,"data":{}}`), ""); invalid.Code != 400 {
 		t.Fatalf("malformed backup accepted: %s", invalid.Body)
 	}
+	legacy.Version = 1
+	delete(legacy.Data, "lab_drills")
+	decodeResponse[RestorePreview](t, send(fresh, "POST", "/restore/preview", drillJSON(t, legacy), ""), 200)
 	preview := decodeResponse[RestorePreview](t, send(fresh, "POST", "/restore/preview", snapshot, ""), 200)
 	if preview.Counts["attempts"] != 3 || preview.Counts["exercises"] != 1 {
 		t.Fatalf("wrong restore preview: %+v", preview)

@@ -428,6 +428,28 @@ button.square.grabbable:active { cursor: grabbing; }
 .prompt-session { display: grid; grid-template-columns: minmax(19rem, 1fr) minmax(19rem, .9fr); align-items: start; gap: clamp(1.4rem, 4vw, 2.8rem); }
 .prompt-board > .section-heading { border: 0; padding-top: 0; }
 .prompt-controls { margin: .75rem 0; }
+.drill-goal {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .25rem .8rem;
+  margin-block: .35rem .7rem;
+}
+.drill-goal span { color: var(--muted); font-size: .85rem; }
+.drill-line { color: var(--muted); font-size: .88rem; margin-block: .55rem; overflow-wrap: anywhere; }
+.drill-line strong { color: var(--ink); margin-inline-end: .35rem; }
+.saved-practice { max-width: 54rem; margin-block: 2rem; }
+.saved-practice ul { list-style: none; margin: 0; padding: 0; }
+.saved-practice li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .4rem 1rem;
+  padding-block: .7rem;
+  border-bottom: 1px solid var(--line);
+}
+.saved-practice time { color: var(--muted); }
 .feedback-panel { border: 1px solid var(--line); border-radius: .46rem; background: #f9fafb; padding: 1rem; }
 .feedback-panel > p { margin: .4rem 0 .6rem; }
 .verdict { font-size: 1.17rem; font-weight: 720; }

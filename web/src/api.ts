@@ -1,6 +1,6 @@
 import type {
-  Analysis, Attempt, Color, DueOccurrence, ErrorBody, Exercise, Feedback, Game,
-  GamePage, Job, Moment, Prompt, RapidProgress, RestorePreview, Review, Status,
+  Analysis, Attempt, Color, Drill, DrillStart, DrillStep, DueOccurrence, ErrorBody, Exercise, Feedback, Game,
+  GamePage, Job, Moment, Prompt, RapidProgress, RestorePreview, Review, SavedExercise, Status,
 } from "./models";
 import { fixtureRequest } from "./fixtures";
 
@@ -66,6 +66,10 @@ export const api = {
   prompt: (promptId: string, signal?: AbortSignal) => request<Prompt>(`/prompts/${id(promptId)}`, { signal }),
   attempt: (promptId: string, data: Attempt) =>
     request<Feedback>(`/prompts/${id(promptId)}/attempts`, { method: "POST", data }),
+  startDrill: (promptId: string, data: DrillStart) =>
+    request<Drill>(`/prompts/${id(promptId)}/drills`, { method: "POST", data }),
+  drillStep: (promptId: string, drillId: string, data: DrillStep) =>
+    request<Drill>(`/prompts/${id(promptId)}/drills/${id(drillId)}/steps`, { method: "POST", data }),
   feedback: (promptId: string, attemptId: string, dueOccurrenceId?: string, signal?: AbortSignal) =>
     request<Feedback>(`/prompts/${id(promptId)}/attempts/${id(attemptId)}/feedback${dueOccurrenceId ? `?dueOccurrenceId=${id(dueOccurrenceId)}` : ""}`, { signal }),
   labelMoment: (momentId: string, data: { theme?: string; useful?: boolean; skipReason?: string }) =>
@@ -73,7 +77,7 @@ export const api = {
   finishReview: (gameId: string) =>
     request<Review>(`/games/${id(gameId)}/review/complete`, { method: "POST", data: {} }),
   saveExercise: (momentId: string) => request<Exercise>("/exercises", { method: "POST", data: { momentId } }),
-  exercises: (signal?: AbortSignal) => request<{ items: Exercise[] }>("/exercises", { signal }),
+  exercises: (signal?: AbortSignal) => request<{ items: SavedExercise[] }>("/exercises", { signal }),
   progress: (signal?: AbortSignal) => request<RapidProgress>("/progress/rapid", { signal }),
   saveSettings: (data: { timezone: string; username: string | null }) =>
     request<Status>("/settings", { method: "PATCH", data }),

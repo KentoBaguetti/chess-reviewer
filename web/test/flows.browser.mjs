@@ -116,6 +116,49 @@ test("refresh replaces a stale practice occurrence and the new one stays blind",
   await page.getByText("No exercises due").waitFor();
 });
 
+test("saved exercises are visible before they are due and can be played out", async (t) => {
+  const fen = "7k/8/5K2/8/8/8/8/5Q2 w - - 0 1";
+  const reply = { ply: 2, uci: "h8h7", san: "Kh7", fen: "8/7k/5K2/8/8/8/6Q1/8 w - - 2 2" };
+  const goal = { kind: "mate", moves: 2 };
+  const view = { id: "drill1", version: 0, fen, goal, line: [] };
+  const page = await pageWithAPI(t, (path, request, respond) => {
+    if (path === "/api/v1/practice/due") return respond({ items: [] });
+    if (path === "/api/v1/exercises") return respond({ items: [
+      { id: "e1", momentId: "p1", gameId: "g1", white: "River", black: "Alder", ply: 0, dueDate: "2026-12-11" },
+    ] });
+    if (path === "/api/v1/prompts/p1") return respond({ ...fixtures.blind, fen, actions: ["move", "reveal", "play_out"] });
+    if (path === "/api/v1/prompts/p1/drills") {
+      assert.equal(request.postDataJSON().mode, "retry");
+      return respond(view);
+    }
+    if (path === "/api/v1/prompts/p1/drills/drill1/steps") {
+      const first = { ply: 1, uci: "f1g2", san: "Qg2", fen: "7k/8/5K2/8/8/8/6Q1/8 b - - 1 1" };
+      if (request.postDataJSON().move === "f1g2") return respond({ ...view, version: 1, fen: reply.fen, line: [first, reply] });
+      assert.equal(request.postDataJSON().version, 1);
+      assert.equal(request.postDataJSON().move, "g2g7");
+      const last = { ply: 3, uci: "g2g7", san: "Qg7#", fen: "8/6Qk/5K2/8/8/8/8/8 b - - 3 2" };
+      return respond({ ...view, version: 2, fen: last.fen, line: [first, reply, last], feedback: {
+        ...fixtures.feedback, dueOccurrenceId: null, nextDueDate: null, explanation: "You delivered checkmate.",
+        drill: { goal, line: [first, reply, last] },
+      } });
+    }
+    return respond(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/practice");
+  await page.getByRole("heading", { name: "No exercises due" }).waitFor();
+  await page.getByRole("link", { name: "River vs. Alder" }).waitFor();
+  await page.getByRole("button", { name: "Practice now" }).click();
+  await page.getByRole("button", { name: "Play it out" }).click();
+  await page.getByText("Deliver mate in 2 moves").waitFor();
+  await page.getByRole("button", { name: "f1, white queen" }).click();
+  await page.getByRole("button", { name: "g2, empty" }).click();
+  await page.getByRole("button", { name: "h7, black king" }).waitFor();
+  assert.equal(await page.getByRole("region", { name: "Attempt feedback" }).count(), 0);
+  await page.getByRole("button", { name: "g2, white queen" }).click();
+  await page.getByRole("button", { name: "g7, empty" }).click();
+  await page.getByText("You delivered checkmate.").waitFor();
+});
+
 test("restore forwards identical backup bytes and the token from the preview", async (t) => {
   const backup = '{ "version": 1, "data": {} }\n';
   const bodies = [];

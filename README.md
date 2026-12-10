@@ -4,9 +4,19 @@ Review completed Chess.com games, retry the decisions that mattered, and practic
 
 The product and build plans live in the Obsidian vault under `second-brain/projects/chess-lab`. See [TASKS.md](TASKS.md) for implementation status and [the API contract](api/openapi.yaml) for endpoint and fixture definitions.
 
+## Install Stockfish
+
+On macOS, install Stockfish with Homebrew before starting Chess Lab so game analysis and engine-powered training are available.
+
+```sh
+brew install stockfish
+```
+
+Chess Lab looks for `stockfish` on your `PATH` by default. If you installed it elsewhere, set `CHESSLAB_STOCKFISH` to the executable path. PGN import and replay can run without Stockfish.
+
 ## Development
 
-Use Go 1.24 or later with a C compiler and SQLite development libraries, and Node.js 24 with npm. Install native Stockfish separately for analysis. Game import by PGN and replay work without it.
+Use Go 1.24 or later with a C compiler and SQLite development libraries, and Node.js 24 with npm.
 
 ```sh
 go run ./cmd/chesslab
@@ -33,7 +43,7 @@ make build
 ./bin/chesslab
 ```
 
-Open `http://127.0.0.1:8787` and stop the service with Ctrl+C. The executable includes the built frontend. Stockfish remains a separate executable.
+Open `http://127.0.0.1:8787` and stop the service with Ctrl+C. The executable includes the built frontend.
 
 Settings can export a versioned JSON backup and preview a restore. A restore replaces the active profile. Chess Lab writes a recovery copy into `restore-recovery/` inside the data directory before applying it.
 

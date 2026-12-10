@@ -464,7 +464,8 @@ paths:
           "$ref": "#/components/responses/Error"
   "/prompts/{id}/drills/{drillId}/steps":
     post:
-      summary: Submit one move or reveal at the current drill version
+      summary: Submit a move, reveal, or undo at the current drill version
+      description: Undo takes back one player turn. After grading, it opens an extra-practice retry from that position.
       parameters:
       - {name: id, in: path, required: true, schema: {type: string}}
       - {name: drillId, in: path, required: true, schema: {type: string}}
@@ -545,6 +546,53 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/DuePrompts"
+        default:
+          "$ref": "#/components/responses/Error"
+  "/play":
+    post:
+      summary: Start a separate game against rated Stockfish from a source position
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/PlayStart"}
+      responses:
+        '200':
+          description: Game with a fixed engine rating and an opening reply if needed
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/PlayGame"}
+        default:
+          "$ref": "#/components/responses/Error"
+  "/play/{id}":
+    get:
+      summary: Reopen a play-out game
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Current game state
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/PlayGame"}
+        default:
+          "$ref": "#/components/responses/Error"
+  "/play/{id}/turns":
+    post:
+      summary: Play one legal move and receive the engine reply, or resign
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/PlayTurn"}
+      responses:
+        '200':
+          description: Revised game state
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/PlayGame"}
         default:
           "$ref": "#/components/responses/Error"
   "/progress/rapid":
@@ -634,6 +682,9 @@ components:
           type: string
         retryable:
           type: boolean
+        retryId:
+          type: string
+          description: The unfinished retry involved in a retry_in_progress conflict.
       required:
       - code
       - message
@@ -1170,6 +1221,45 @@ components:
       - requestId
       - mode
       - action
+    PlayStart:
+      type: object
+      additionalProperties: false
+      required: [requestId]
+      oneOf:
+      - required: [gameId]
+      - required: [promptId]
+      properties:
+        requestId: {type: string, minLength: 1, maxLength: 128}
+        gameId: {type: string}
+        promptId: {type: string}
+        ply: {type: integer, minimum: 0, description: Position when launching from a source game.}
+        rating: {type: integer, minimum: 100, maximum: 5000, description: Player rating if the source has none.}
+    PlayTurn:
+      type: object
+      additionalProperties: false
+      required: [requestId, version, action]
+      properties:
+        requestId: {type: string, minLength: 1, maxLength: 128}
+        version: {type: integer, minimum: 0}
+        action: {type: string, enum: [move, resign]}
+        move: {type: string, pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"}
+    PlayGame:
+      type: object
+      additionalProperties: false
+      required: [id, gameId, startPly, fen, playerColor, playerRating, targetRating, engineRating, line, version, result]
+      properties:
+        id: {type: string}
+        gameId: {type: string}
+        startPly: {type: integer, minimum: 0}
+        fen: {type: string}
+        playerColor: {"$ref": "#/components/schemas/Color"}
+        playerRating: {type: integer}
+        targetRating: {type: integer, description: Random target within 30 to 60 percent above the player rating.}
+        engineRating: {type: integer, description: Target rating adjusted to the engine’s supported range.}
+        line: {type: array, items: {"$ref": "#/components/schemas/Move"}}
+        version: {type: integer, minimum: 0}
+        result: {type: string, enum: ["*", "1-0", "0-1", "1/2-1/2"]}
+        endReason: {type: string, enum: [checkmate, draw, repetition, resignation]}
     DrillStart:
       type: object
       additionalProperties: false
@@ -1178,6 +1268,7 @@ components:
         requestId: {type: string, minLength: 1, maxLength: 128}
         mode: {type: string, enum: [review, scheduled, retry]}
         dueOccurrenceId: {type: string, description: Required for scheduled practice.}
+        resumeRetryId: {type: string, description: Resume this existing extra-practice run in retry mode.}
     DrillStep:
       type: object
       additionalProperties: false
@@ -1185,9 +1276,10 @@ components:
       properties:
         requestId: {type: string, minLength: 1, maxLength: 128}
         version: {type: integer, minimum: 0}
-        action: {type: string, enum: [move, reveal]}
+        action: {type: string, enum: [move, reveal, undo]}
         move: {type: string, pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"}
         dueOccurrenceId: {type: string, description: Must match the scheduled drill occurrence.}
+        discardRetryId: {type: string, description: On undo only, discard this specific blocking retry.}
     DrillGoal:
       type: object
       additionalProperties: false
@@ -1202,6 +1294,9 @@ components:
       properties:
         goal: {"$ref": "#/components/schemas/DrillGoal"}
         line: {type: array, items: {"$ref": "#/components/schemas/Move"}}
+        undoCount: {type: integer, minimum: 1}
+        id: {type: string, description: Completed drill ID for starting an undo retry.}
+        version: {type: integer, minimum: 1, description: Final drill version.}
     Drill:
       type: object
       additionalProperties: false
@@ -1212,11 +1307,13 @@ components:
         fen: {type: string}
         goal: {"$ref": "#/components/schemas/DrillGoal"}
         line: {type: array, items: {"$ref": "#/components/schemas/Move"}}
+        undoCount: {type: integer, minimum: 1}
         feedback: {"$ref": "#/components/schemas/Feedback"}
     Feedback:
       type: object
       additionalProperties: false
       properties:
+        assisted: {type: boolean, description: The scheduled occurrence used an undo before grading.}
         attemptId:
           type: string
           minLength: 1

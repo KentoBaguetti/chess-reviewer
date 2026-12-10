@@ -23,6 +23,8 @@ type process struct {
 	lines    <-chan string
 	stopScan context.CancelFunc
 	name     string
+	ratings  engine.RatingRange
+	elo      int
 }
 
 func startProcess(lifetime, ctx context.Context, path string) (*process, error) {
@@ -73,6 +75,16 @@ func (session *process) handshake(ctx context.Context) error {
 	if err := session.until(ctx, "uciok", func(line string) {
 		if name, found := strings.CutPrefix(line, "id name "); found && name != "" {
 			session.name = name
+		}
+		if fields := strings.Fields(line); len(fields) >= 5 && strings.HasPrefix(line, "option name UCI_Elo type spin") {
+			for i, field := range fields[:len(fields)-1] {
+				switch field {
+				case "min":
+					session.ratings.Min, _ = strconv.Atoi(fields[i+1])
+				case "max":
+					session.ratings.Max, _ = strconv.Atoi(fields[i+1])
+				}
+			}
 		}
 	}); err != nil {
 		return err
@@ -141,6 +153,20 @@ func (session *process) close() {
 }
 
 func (session *process) search(lifetime, ctx context.Context, request engine.Request) (engine.Result, bool, error) {
+	if request.Elo > 0 && (session.ratings.Min <= 0 || request.Elo < session.ratings.Min || request.Elo > session.ratings.Max) {
+		return engine.Result{}, true, errors.New("Stockfish does not support the requested rating")
+	}
+	if request.Elo != session.elo {
+		if request.Elo == 0 {
+			if err := session.send("setoption name UCI_LimitStrength value false"); err != nil {
+				return engine.Result{}, false, err
+			}
+		} else if err := session.send("setoption name UCI_Elo value "+strconv.Itoa(request.Elo),
+			"setoption name UCI_LimitStrength value true"); err != nil {
+			return engine.Result{}, false, err
+		}
+		session.elo = request.Elo
+	}
 	multiPV := max(1, request.MultiPV)
 	// Reset prior search state so root and restricted searches have comparable
 	// budgets and a resumed position does not depend on earlier jobs.
@@ -181,6 +207,11 @@ func (session *process) search(lifetime, ctx context.Context, request engine.Req
 
 		if best, found := strings.CutPrefix(line, "bestmove "); found {
 			move, _, _ := strings.Cut(best, " ")
+			// In limited-strength mode Stockfish may deliberately choose a
+			// different move from the highest-scoring published line.
+			if request.Elo > 0 && validMove(move) {
+				return engine.Result{Name: session.name, BestMove: move}, true, nil
+			}
 			return collectResult(session.name, move, candidates, request.SearchMoves)
 		}
 		if candidate, ok := parseInfo(line); ok && candidate.Rank <= len(candidates) {

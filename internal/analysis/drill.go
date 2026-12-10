@@ -159,12 +159,11 @@ func (a *Analyzer) drillSearch(ctx context.Context, name string, root game.Posit
 }
 
 func drillMove(position game.Position, move string, ply int) (game.Move, game.Position, error) {
-	san, err := position.SAN(move)
+	played, next, err := position.PlayMove(move, ply)
 	if err != nil {
 		return game.Move{}, game.Position{}, ErrIllegalMove
 	}
-	next, err := position.PlayUCI(move)
-	return game.Move{Ply: ply, UCI: move, SAN: san, FEN: next.FEN()}, next, err
+	return played, next, nil
 }
 
 func winning(outcome, color string) bool {

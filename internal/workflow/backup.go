@@ -61,6 +61,8 @@ var snapshotTables = []snapshotTable{
 	{"lab_exercises", "id,moment_id,due_date,step,occurrence_id"},
 	{"lab_attempts", "id,request_id,moment_id,mode,occurrence_id,consumes_occurrence,request,response,created_at"},
 	{"lab_drills", "id,moment_id,start_id,mode,occurrence_id,active,state,last_request"},
+	{"lab_drill_undo_requests", "source_id,request_id,retry_id,request"},
+	{"lab_play_games", "id,start_id,game_id,start_request,state,last_request"},
 }
 
 var snapshotIntegerFields = map[string][]string{
@@ -73,7 +75,7 @@ var snapshotIntegerFields = map[string][]string{
 }
 
 func readSnapshot(ctx context.Context, tx *sql.Tx) (Snapshot, error) {
-	backup := Snapshot{Version: 2, Data: make(map[string][][]any, len(snapshotTables))}
+	backup := Snapshot{Version: 4, Data: make(map[string][][]any, len(snapshotTables))}
 	for _, table := range snapshotTables {
 		data, err := readTable(ctx, tx, table)
 		if err != nil {
@@ -126,12 +128,19 @@ func decodeSnapshot(raw []byte) (Snapshot, error) {
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return snapshot, ErrInvalidBackup
 	}
-	if snapshot.Version == 1 && len(snapshot.Data) == len(snapshotTables)-1 {
-		if _, exists := snapshot.Data["lab_drills"]; !exists {
-			snapshot.Data["lab_drills"] = [][]any{}
-		}
+	if snapshot.Version < 1 || snapshot.Version > 4 || snapshot.Data == nil {
+		return snapshot, ErrInvalidBackup
 	}
-	if (snapshot.Version != 1 && snapshot.Version != 2) || len(snapshot.Data) != len(snapshotTables) {
+	if _, exists := snapshot.Data["lab_drills"]; snapshot.Version == 1 && !exists {
+		snapshot.Data["lab_drills"] = [][]any{}
+	}
+	if _, exists := snapshot.Data["lab_drill_undo_requests"]; snapshot.Version < 3 && !exists {
+		snapshot.Data["lab_drill_undo_requests"] = [][]any{}
+	}
+	if _, exists := snapshot.Data["lab_play_games"]; snapshot.Version < 4 && !exists {
+		snapshot.Data["lab_play_games"] = [][]any{}
+	}
+	if len(snapshot.Data) != len(snapshotTables) {
 		return snapshot, ErrInvalidBackup
 	}
 	for _, table := range snapshotTables {
@@ -180,6 +189,8 @@ func validateSnapshotContent(snapshot Snapshot) error {
 		"games": {"moves_json"}, "jobs": {"error_json", "counts_json", "input_json", "checkpoint_json"},
 		"lab_analysis": {"graph"}, "lab_checkpoints": {"result"}, "lab_moments": {"evidence"},
 		"lab_attempts": {"request", "response"}, "lab_drills": {"state", "last_request"},
+		"lab_drill_undo_requests": {"request"},
+		"lab_play_games":          {"start_request", "state", "last_request"},
 	}
 	for _, table := range snapshotTables {
 		columns := strings.Split(table.columns, ",")

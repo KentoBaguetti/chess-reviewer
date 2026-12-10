@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import { Practice } from "./components/Practice";
+import { PlayPage, PlaySetupPage } from "./components/Play";
 import { Review } from "./components/Review";
 import { Games } from "./components/Games";
 import { GamePage } from "./components/Replay";
@@ -24,12 +25,17 @@ function App() {
   const status = useResource(api.status, "status");
   const reviewPath = path.match(/^\/games\/([^/]+)\/review$/);
   const gamePath = path.match(/^\/games\/([^/]+)$/);
+  const playPath = path.match(/^\/play\/([^/]+)$/);
   const section = path.split("/")[1] || "games";
   let page;
   if (reviewPath) {
     page = <Review key={reviewPath[1]} gameId={decodeURIComponent(reviewPath[1])} />;
   } else if (gamePath) {
     page = <GamePage key={gamePath[1]} gameId={decodeURIComponent(gamePath[1])} search={new URLSearchParams(query)} />;
+  } else if (playPath) {
+    page = <PlayPage key={playPath[1]} gameId={decodeURIComponent(playPath[1])} />;
+  } else if (path === "/play") {
+    page = <PlaySetupPage key={query} search={new URLSearchParams(query)} />;
   } else if (path === "/" || path === "/games") {
     page = <Games />;
   } else if (path === "/practice") {

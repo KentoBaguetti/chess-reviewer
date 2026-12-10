@@ -6,6 +6,8 @@ import { useResource } from "../resources";
 import { formatDueDate, PromptSession } from "./Prompt";
 import { EmptyState, ErrorNotice, LoadState } from "./States";
 
+type MomentUpdate = Pick<Moment, "id"> & Partial<Moment>;
+
 export function Review({ gameId }: { gameId: string }) {
   const review = useResource((signal) => api.review(gameId, signal), gameId);
   return <>
@@ -23,10 +25,10 @@ function ReviewSession({ review }: { review: ReviewData }) {
   const current = state.moments[index];
   const remaining = state.moments.filter((moment) => !moment.addressed).length;
 
-  function updateMoment(moment: Moment) {
+  function updateMoment(moment: MomentUpdate) {
     setState((previous) => ({
       ...previous,
-      moments: previous.moments.map((item) => item.id === moment.id ? moment : item),
+      moments: previous.moments.map((item) => item.id === moment.id ? { ...item, ...moment } : item),
     }));
   }
 
@@ -64,19 +66,19 @@ function ReviewSession({ review }: { review: ReviewData }) {
   </>;
 }
 
-function ReviewPosition({ moment, onChange, onNext }: { moment: Moment; onChange: (moment: Moment) => void; onNext?: () => void }) {
+function ReviewPosition({ moment, onChange, onNext }: { moment: Moment; onChange: (moment: MomentUpdate) => void; onNext?: () => void }) {
   const prompt = useResource((signal) => api.prompt(moment.promptId, signal), moment.promptId);
   const [previous] = useState(moment.attemptId ?? undefined);
 
   return <LoadState resource={prompt}>{(value) =>
     <PromptSession prompt={value} mode="review" previousAttemptId={previous} onFeedback={(feedback, mode) => {
-      if (mode === "review") onChange({ ...moment, addressed: true, attemptId: feedback.attemptId });
+      if (mode === "review") onChange({ id: moment.id, addressed: true, attemptId: feedback.attemptId });
     }}>{(feedback) => <MomentActions moment={moment} revealed={Boolean(feedback)} onChange={onChange} onNext={onNext} />}</PromptSession>
   }</LoadState>;
 }
 
 function MomentActions({ moment, revealed, onChange, onNext }:
-  { moment: Moment; revealed: boolean; onChange: (moment: Moment) => void; onNext?: () => void }) {
+  { moment: Moment; revealed: boolean; onChange: (moment: MomentUpdate) => void; onNext?: () => void }) {
   const [theme, setTheme] = useState(moment.theme ?? "");
   const [reason, setReason] = useState(moment.skipReason ?? "");
   const [error, setError] = useState<unknown>();
@@ -101,7 +103,7 @@ function MomentActions({ moment, revealed, onChange, onNext }:
     try {
       const saved = await api.saveExercise(moment.id);
       setExercise(saved);
-      onChange({ ...moment, exerciseId: saved.id });
+      onChange({ id: moment.id, exerciseId: saved.id });
     } catch (problem) {
       setError(problem);
     } finally {
@@ -139,8 +141,8 @@ function MomentActions({ moment, revealed, onChange, onNext }:
     </details>}
     {moment.skipReason && <p className="muted">Skipped · {moment.skipReason}</p>}
     <div className="action-row">
-      {revealed && <button type="button" className="primary" disabled={pending || Boolean(exercise ?? moment.exerciseId)}
-        onClick={() => { void save(); }}>{exercise || moment.exerciseId ? "Saved to practice" : "Save to practice"}</button>}
+      <button type="button" className="primary" disabled={pending || Boolean(exercise ?? moment.exerciseId)}
+        onClick={() => { void save(); }}>{exercise || moment.exerciseId ? "Saved to practice" : "Save to practice"}</button>
       {onNext && <button type="button" className="secondary" onClick={onNext}>Next position</button>}
     </div>
     {exercise && <p className="muted" role="status">Due {formatDueDate(exercise.dueDate)}. <Link href="/practice">View saved exercises</Link></p>}

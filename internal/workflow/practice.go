@@ -46,12 +46,8 @@ func (s *Store) SaveExercise(ctx context.Context, momentID string, zone *time.Lo
 	if !errors.Is(err, sql.ErrNoRows) {
 		return exercise, err
 	}
-	moment, err := scanReviewMoment(tx.QueryRowContext(ctx, reviewMoments+" WHERE m.id=?", momentID))
-	if err != nil {
+	if _, err := findEvidence(ctx, tx, momentID, "review"); err != nil {
 		return exercise, err
-	}
-	if moment.AttemptID == nil {
-		return exercise, ErrConflict
 	}
 	id, err := newID()
 	if err != nil {
@@ -116,19 +112,24 @@ type Submission struct {
 }
 
 type Feedback struct {
-	AttemptID       string        `json:"attemptId"`
-	DueOccurrenceID *string       `json:"dueOccurrenceId"`
-	Verdict         string        `json:"verdict"`
-	PlayedLine      []string      `json:"playedLine"`
-	PlayedSAN       []string      `json:"playedSAN,omitempty"`
-	ReplySource     string        `json:"replySource"`
-	BetterLine      []string      `json:"betterLine"`
-	BetterSAN       []string      `json:"betterSAN,omitempty"`
-	Explanation     string        `json:"explanation"`
-	NextDueDate     *string       `json:"nextDueDate"`
-	SourceGameID    string        `json:"sourceGameId"`
-	Ply             int           `json:"ply"`
-	Drill           *DrillSummary `json:"drill,omitempty"`
+	AttemptID       string       `json:"attemptId"`
+	DueOccurrenceID *string      `json:"dueOccurrenceId"`
+	Verdict         string       `json:"verdict"`
+	PlayedLine      []string     `json:"playedLine"`
+	PlayedSAN       []string     `json:"playedSAN,omitempty"`
+	ReplySource     string       `json:"replySource"`
+	BetterLine      []string     `json:"betterLine"`
+	BetterSAN       []string     `json:"betterSAN,omitempty"`
+	Explanation     string       `json:"explanation"`
+	NextDueDate     *string      `json:"nextDueDate"`
+	SourceGameID    string       `json:"sourceGameId"`
+	Ply             int          `json:"ply"`
+	Drill           *DrillResult `json:"drill,omitempty"`
+	Assisted        bool         `json:"assisted,omitempty"`
+}
+
+func (f Feedback) firstTryCorrect() bool {
+	return f.Verdict == "correct" && !f.Assisted
 }
 
 func priorAttempt(ctx context.Context, db querier, promptID string, submission Submission) (Feedback, error) {
@@ -180,7 +181,8 @@ func findEvidence(ctx context.Context, db querier, promptID, mode string) (evide
 			SELECT 1 FROM lab_analysis a JOIN games g ON g.id=a.game_id AND g.player_color=a.player_color
 			WHERE a.game_id=m.game_id AND a.revision=m.revision))
 		OR (?='scheduled' AND EXISTS(SELECT 1 FROM lab_exercises e WHERE e.moment_id=m.id))
-		OR (?='retry' AND EXISTS(SELECT 1 FROM lab_attempts t WHERE t.moment_id=m.id))
+		OR (?='retry' AND (EXISTS(SELECT 1 FROM lab_attempts t WHERE t.moment_id=m.id)
+			OR EXISTS(SELECT 1 FROM lab_exercises e WHERE e.moment_id=m.id)))
 	)`, promptID, mode, mode, mode).Scan(&result.raw, &result.gameID, &result.ply)
 	return result, notFound(err)
 }
@@ -232,9 +234,16 @@ func (s *Store) recordAttempt(ctx context.Context, tx *sql.Tx, promptID string, 
 			return Feedback{}, err
 		}
 		feedback.DueOccurrenceID = &submission.DueOccurrenceID
+		// Assistance belongs to the due occurrence even if the player switches
+		// back to the single-move board before finishing it.
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM lab_drills
+			WHERE moment_id=? AND mode='scheduled' AND occurrence_id=?
+			AND json_extract(state,'$.undoCount')>0)`, promptID, submission.DueOccurrenceID).Scan(&feedback.Assisted); err != nil {
+			return Feedback{}, err
+		}
 		completed = feedback.Verdict != "ungraded"
 		if completed {
-			step, due := training.Advance(now, zone, current.step, feedback.Verdict == "correct")
+			step, due := training.Advance(now, zone, current.step, feedback.firstTryCorrect())
 			id, err := newID()
 			if err != nil {
 				return Feedback{}, err

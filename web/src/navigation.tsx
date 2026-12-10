@@ -6,9 +6,10 @@ const readLocation = () => {
   return (pathname.endsWith("/index.html") ? "/" : pathname) + search;
 };
 
-export function navigate(to: string) {
+export function navigate(to: string, replace = false) {
   if (readLocation() === to) return;
-  window.history.pushState(null, "", to);
+  if (replace) window.history.replaceState(null, "", to);
+  else window.history.pushState(null, "", to);
   window.dispatchEvent(new PopStateEvent("popstate"));
   window.scrollTo(0, 0);
 }

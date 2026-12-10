@@ -32,7 +32,13 @@ func (s *Store) Migrate(ctx context.Context, apply func(context.Context, int, st
 	if err := apply(ctx, 2, strings.Join(workflowSchema, ";\n")); err != nil {
 		return err
 	}
-	return apply(ctx, 4, drillSchema)
+	if err := apply(ctx, 4, drillSchema); err != nil {
+		return err
+	}
+	if err := apply(ctx, 5, drillUndoSchema); err != nil {
+		return err
+	}
+	return apply(ctx, 6, playSchema)
 }
 
 var workflowSchema = []string{

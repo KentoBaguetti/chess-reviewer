@@ -263,6 +263,9 @@ func TestReviewPracticeAndRestore(t *testing.T) {
 	if invalid := send(fresh, "POST", "/restore/preview", []byte(`{"version":1,"data":{}}`), ""); invalid.Code != 400 {
 		t.Fatalf("malformed backup accepted: %s", invalid.Body)
 	}
+	legacy.Version = 2
+	delete(legacy.Data, "lab_drill_undo_requests")
+	decodeResponse[RestorePreview](t, send(fresh, "POST", "/restore/preview", drillJSON(t, legacy), ""), 200)
 	legacy.Version = 1
 	delete(legacy.Data, "lab_drills")
 	decodeResponse[RestorePreview](t, send(fresh, "POST", "/restore/preview", drillJSON(t, legacy), ""), 200)

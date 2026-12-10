@@ -65,6 +65,11 @@ func (worker *Worker) Probe(ctx context.Context) (string, error) {
 	return result.Name, err
 }
 
+func (worker *Worker) RatingRange(ctx context.Context) (engine.RatingRange, error) {
+	result, err := worker.submit(ctx, nil)
+	return result.RatingRange, err
+}
+
 func (worker *Worker) Search(ctx context.Context, request engine.Request) (engine.Result, error) {
 	if err := validateRequest(request); err != nil {
 		return engine.Result{}, err
@@ -217,12 +222,15 @@ func (worker *Worker) execute(process **process, waiting *call) (engine.Result, 
 		if err := (*process).ready(ctx); err != nil {
 			return engine.Result{}, false, err
 		}
-		return engine.Result{Name: (*process).name}, true, nil
+		return engine.Result{Name: (*process).name, RatingRange: (*process).ratings}, true, nil
 	}
 	return (*process).search(worker.ctx, ctx, *waiting.request)
 }
 
 func validateRequest(request engine.Request) error {
+	if request.Elo < 0 || (request.Elo != 0 && (request.MultiPV > 1 || len(request.SearchMoves) != 0)) {
+		return errors.New("a rated Stockfish search requires one unrestricted line")
+	}
 	if request.Depth < 0 || request.Nodes < 0 || (request.Depth == 0) == (request.Nodes == 0) {
 		return errors.New("set exactly one positive Stockfish depth or node limit")
 	}

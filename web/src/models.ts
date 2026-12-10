@@ -46,6 +46,7 @@ export interface ErrorBody {
   code: string;
   message: string;
   retryable: boolean;
+  retryId?: string;
 }
 
 export type JobState = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -121,12 +122,14 @@ export interface Feedback {
   nextDueDate: string | null;
   sourceGameId: string;
   ply: number;
-  drill?: DrillSummary;
+  drill?: DrillSummary & { id?: string; version?: number };
+  assisted?: boolean;
 }
 
 export interface DrillSummary {
   goal: { kind: "mate" | "line"; moves: number };
   line: Move[];
+  undoCount?: number;
 }
 
 export interface Drill extends DrillSummary {
@@ -136,8 +139,36 @@ export interface Drill extends DrillSummary {
   feedback?: Feedback;
 }
 
-export type DrillStart = Pick<Attempt, "requestId" | "mode" | "dueOccurrenceId">;
-export type DrillStep = Omit<Attempt, "mode"> & { version: number };
+export type DrillStart = Pick<Attempt, "requestId" | "mode" | "dueOccurrenceId"> & { resumeRetryId?: string };
+export type DrillStep = Omit<Attempt, "mode" | "action"> & {
+  version: number;
+  action: Attempt["action"] | "undo";
+  discardRetryId?: string;
+};
+
+export type PlaySource = { gameId: string; ply: number } | { promptId: string };
+
+export interface PlayGame {
+  id: string;
+  gameId: string;
+  startPly: number;
+  fen: string;
+  playerColor: Color;
+  playerRating: number;
+  targetRating: number;
+  engineRating: number;
+  line: Move[];
+  version: number;
+  result: "*" | "1-0" | "0-1" | "1/2-1/2";
+  endReason?: "checkmate" | "resignation" | "draw" | "repetition";
+}
+
+export interface PlayTurn {
+  requestId: string;
+  version: number;
+  action: "move" | "resign";
+  move?: string;
+}
 
 export interface Exercise {
   id: string;

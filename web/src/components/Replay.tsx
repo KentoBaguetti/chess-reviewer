@@ -8,6 +8,7 @@ import { useResource } from "../resources";
 import { AnalysisPanel } from "./Evaluation";
 import { Board } from "./Board";
 import { ErrorNotice, LoadState } from "./States";
+import { playHref } from "./Play";
 
 export function GamePage({ gameId, search }: { gameId: string; search: URLSearchParams }) {
   const game = useResource((signal) => api.game(gameId, signal), gameId);
@@ -90,6 +91,7 @@ export function Replay({ game: baseGame, initialPly, existing }: { game: Game; i
             else setNotice(next ? "Use the recorded move to advance the replay." : "You’re at the end of the game.");
           }} />
         <div className="board-player bottom"><span className={`color-dot ${orientation}`} />{game[orientation] || orientation}</div>
+        <Link className="secondary move-notice" href={playHref({ gameId: game.id, ply })}>Play vs. Stockfish</Link>
         {notice && <p className="move-notice" role="status">{notice}</p>}
       </div>
       <div className="replay-panels"><aside className="replay-side">

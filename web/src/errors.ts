@@ -4,6 +4,7 @@ export class ApiError extends Error {
   readonly code: string;
   readonly retryable: boolean;
   readonly status: number;
+  readonly retryId?: string;
 
   constructor(body: ErrorBody, status: number) {
     super(body.message);
@@ -11,6 +12,7 @@ export class ApiError extends Error {
     this.code = body.code;
     this.retryable = body.retryable;
     this.status = status;
+    this.retryId = body.retryId;
   }
 }
 

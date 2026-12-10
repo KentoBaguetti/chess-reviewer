@@ -15,12 +15,19 @@ type Request struct {
 	Nodes       int
 	MultiPV     int
 	Interactive bool
+	Elo         int // Zero uses full engine strength.
+}
+
+type RatingRange struct {
+	Min int
+	Max int
 }
 
 type Result struct {
-	Name     string
-	BestMove string
-	Lines    []Line
+	Name        string
+	BestMove    string
+	Lines       []Line
+	RatingRange RatingRange
 }
 
 type Line struct {

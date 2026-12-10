@@ -50,6 +50,9 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+api.Prefix+"/exercises", h.saveExercise)
 	mux.HandleFunc("GET "+api.Prefix+"/exercises", h.exercises)
 	mux.HandleFunc("GET "+api.Prefix+"/practice/due", h.due)
+	mux.HandleFunc("POST "+api.Prefix+"/play", h.startPlay)
+	mux.HandleFunc("GET "+api.Prefix+"/play/{id}", h.getPlay)
+	mux.HandleFunc("POST "+api.Prefix+"/play/{id}/turns", h.turnPlay)
 	mux.HandleFunc("GET "+api.Prefix+"/progress/rapid", h.rapid)
 	mux.HandleFunc("GET "+api.Prefix+"/backup", h.export)
 	mux.HandleFunc("POST "+api.Prefix+"/restore/preview", h.preview)
@@ -78,6 +81,7 @@ func write(w http.ResponseWriter, value any, err error) {
 		return
 	}
 	var failure *jobs.Failure
+	var retry *RetryInProgress
 	switch {
 	case errors.Is(err, ErrNotFound):
 		api.WriteError(w, http.StatusNotFound, "not_found", "This resource was not found.", false)
@@ -85,10 +89,26 @@ func write(w http.ResponseWriter, value any, err error) {
 		api.WriteError(w, http.StatusConflict, "conflict", "This state has changed. Reload and try again.", false)
 	case errors.Is(err, ErrInvalidBackup):
 		api.WriteError(w, http.StatusBadRequest, "invalid_backup", "This file is not a valid Chess Lab backup.", false)
-	case errors.Is(err, analysis.ErrIllegalMove):
-		api.WriteError(w, http.StatusBadRequest, "illegal_move", "Choose a legal move in this position.", false)
 	case errors.Is(err, ErrDrillUnavailable):
 		api.WriteError(w, http.StatusConflict, "drill_unavailable", "This position has a one-move exercise.", false)
+	case errors.Is(err, ErrDrillAtStart):
+		api.WriteError(w, http.StatusBadRequest, "drill_at_start", "There are no moves to take back yet.", false)
+	case errors.Is(err, errPlayRating):
+		api.WriteError(w, http.StatusBadRequest, "player_rating_required", "Enter your rating to set Stockfish’s difficulty.", false)
+	case errors.Is(err, errPlayTerminal):
+		api.WriteError(w, http.StatusConflict, "position_finished", "Choose an earlier position. This position is already game over.", false)
+	case errors.Is(err, errPlayPosition):
+		api.WriteError(w, http.StatusBadRequest, "invalid_play_position", "Choose a position from the source game.", false)
+	case errors.Is(err, errPlayEngine):
+		slog.Warn("stockfish play", "error", err)
+		api.WriteError(w, http.StatusServiceUnavailable, "play_engine_unavailable", "Stockfish couldn’t play from this position. Check the engine and try again.", true)
+	case errors.Is(err, analysis.ErrIllegalMove):
+		api.WriteError(w, http.StatusBadRequest, "illegal_move", "Choose a legal move in this position.", false)
+	case errors.As(err, &retry):
+		api.WriteJSON(w, http.StatusConflict, struct {
+			jobs.Failure
+			RetryID string `json:"retryId"`
+		}{jobs.Failure{Code: "retry_in_progress", Message: retry.Error()}, retry.ID})
 	case errors.As(err, &failure):
 		status := http.StatusConflict
 		if failure.Retryable {
@@ -266,7 +286,8 @@ func (h *HTTP) startDrill(w http.ResponseWriter, r *http.Request) {
 	if !api.Decode(w, r, &input) {
 		return
 	}
-	if !validAttemptScope(input.RequestID, input.Mode, input.DueOccurrenceID) {
+	if !validAttemptScope(input.RequestID, input.Mode, input.DueOccurrenceID) ||
+		len(input.ResumeRetryID) > 128 || (input.ResumeRetryID != "" && input.Mode != "retry") {
 		api.WriteError(w, http.StatusBadRequest, "invalid_drill", "Start a drill with a valid request ID and practice mode.", false)
 		return
 	}
@@ -284,11 +305,24 @@ func (h *HTTP) stepDrill(w http.ResponseWriter, r *http.Request) {
 	if !api.Decode(w, r, &input) {
 		return
 	}
-	if !validRequestID(input.RequestID) || input.Version < 0 || len(input.DueOccurrenceID) > 128 || !validAction(input.Action, input.Move) {
-		api.WriteError(w, http.StatusBadRequest, "invalid_drill_step", "Submit a move or reveal with the current drill version.", false)
+	undo := input.Action == "undo" && input.Move == ""
+	if !validRequestID(input.RequestID) || input.Version < 0 || len(input.DueOccurrenceID) > 128 ||
+		len(input.DiscardRetryID) > 128 ||
+		(!undo && (input.DiscardRetryID != "" || !validAction(input.Action, input.Move))) {
+		api.WriteError(w, http.StatusBadRequest, "invalid_drill_step", "Submit a move, reveal, or undo with the current drill version.", false)
 		return
 	}
 	ctx, promptID, id := r.Context(), r.PathValue("id"), r.PathValue("drillId")
+	if undo {
+		zone, err := h.zone(ctx)
+		if err != nil {
+			write(w, nil, err)
+			return
+		}
+		view, err := h.store.undoDrill(ctx, promptID, id, input, zone)
+		write(w, view, err)
+		return
+	}
 	current, repeated, err := readDrill(ctx, h.store.db, promptID, id, input)
 	if err != nil || repeated {
 		write(w, current.view, err)

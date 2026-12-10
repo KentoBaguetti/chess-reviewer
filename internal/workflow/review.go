@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"chesslab/internal/analysis"
 )
@@ -195,11 +196,25 @@ func readFeedback(raw string) (Feedback, error) {
 }
 
 func (s *Store) Feedback(ctx context.Context, promptID, attemptID, occurrenceID string) (Feedback, error) {
-	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT response FROM lab_attempts
-		WHERE id=? AND moment_id=? AND COALESCE(occurrence_id,'')=?`, attemptID, promptID, occurrenceID).Scan(&raw)
+	var raw, requestID string
+	err := s.db.QueryRowContext(ctx, `SELECT response,request_id FROM lab_attempts
+		WHERE id=? AND moment_id=? AND COALESCE(occurrence_id,'')=?`, attemptID, promptID, occurrenceID).Scan(&raw, &requestID)
 	if err != nil {
 		return Feedback{}, notFound(err)
 	}
-	return readFeedback(raw)
+	feedback, err := readFeedback(raw)
+	if err != nil || feedback.Drill == nil || feedback.Drill.ID != "" {
+		return feedback, err
+	}
+	// Older completed drills saved the line without the link back to the drill.
+	id, ok := strings.CutPrefix(requestID, "drill:")
+	if ok {
+		err := s.db.QueryRowContext(ctx, `SELECT id,json_extract(state,'$.version') FROM lab_drills
+			WHERE id=? AND moment_id=? AND occurrence_id=?`, id, promptID, occurrenceID).
+			Scan(&feedback.Drill.ID, &feedback.Drill.Version)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return Feedback{}, err
+		}
+	}
+	return feedback, nil
 }

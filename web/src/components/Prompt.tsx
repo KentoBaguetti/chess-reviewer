@@ -7,6 +7,7 @@ import { matchesFeedbackScope } from "../feedback";
 import type { Attempt, Color, Drill, Feedback, Prompt } from "../models";
 import { Link } from "../navigation";
 import { Board } from "./Board";
+import { playHref } from "./Play";
 import { ErrorNotice, Loading } from "./States";
 
 const verdicts: Record<Feedback["verdict"], string> = {
@@ -38,6 +39,8 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
   const [playedMove, setPlayedMove] = useState<string>();
   const [drill, setDrill] = useState<Drill>();
   const [drillRetry, setDrillRetry] = useState<() => void>();
+  const [scheduledAssisted, setScheduledAssisted] = useState(false);
+  const [returnToGrade, setReturnToGrade] = useState<{ feedback: Feedback; mode: Attempt["mode"] }>();
   const busy = useRef(false);
   const active = useRef(true);
 
@@ -105,8 +108,9 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
 
   const occurrence = attemptMode === "scheduled" ? dueOccurrenceId : undefined;
 
-  async function submitDrill(operation: () => Promise<Drill>, move?: string) {
-    if (busy.current || feedback) return;
+  async function submitDrill(operation: () => Promise<Drill>, move?: string, fromFinished = false) {
+    if (busy.current || (feedback && !fromFinished)) return;
+    const resultMode = fromFinished ? "retry" : attemptMode;
     busy.current = true;
     setPending(true);
     setSubmittingError(undefined);
@@ -115,21 +119,24 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
     try {
       const result = await operation();
       if (!active.current) return;
-      if (result.feedback && !matchesFeedbackScope(result.feedback, occurrence)) {
+      if (result.feedback && !matchesFeedbackScope(result.feedback, resultMode === "scheduled" ? occurrence : undefined)) {
         throw new ApiError({ code: "scope_mismatch", message: "The answer belongs to a different attempt.", retryable: false }, 409);
       }
+      if (fromFinished && feedback) setReturnToGrade((original) => original ?? { feedback, mode: attemptMode });
       setPlayedMove(undefined);
       setDrill(result);
+      setAttemptMode(resultMode);
+      setFeedback(result.feedback);
+      if (resultMode === "scheduled" && result.undoCount) setScheduledAssisted(true);
       if (result.feedback) {
-        setFeedback(result.feedback);
-        onFeedback?.(result.feedback, attemptMode);
+        onFeedback?.(result.feedback, resultMode);
       }
     } catch (problem) {
       if (!active.current) return;
       setPlayedMove(undefined);
       setSubmittingError(problem);
       if (!(problem instanceof ApiError) || problem.retryable) {
-        setDrillRetry(() => () => { void submitDrill(operation, move); });
+        setDrillRetry(() => () => { void submitDrill(operation, move, fromFinished); });
       }
     } finally {
       busy.current = false;
@@ -151,7 +158,29 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
     void submitDrill(() => api.drillStep(prompt.id, drill.id, input), move);
   }
 
-  const stale = mode === "scheduled" && Boolean(onStale) && submittingError instanceof ApiError && submittingError.status === 409;
+  const undoSource = feedback?.drill ?? drill;
+  function undo(discardRetryId?: string) {
+    if (!undoSource?.id || undoSource.version === undefined) return;
+    const input = {
+      requestId: crypto.randomUUID(), version: undoSource.version, action: "undo" as const,
+      dueOccurrenceId: feedback ? feedback.dueOccurrenceId ?? undefined : occurrence,
+      discardRetryId,
+    };
+    const id = undoSource.id;
+    void submitDrill(() => api.drillStep(prompt.id, id, input), undefined, Boolean(feedback));
+  }
+
+  const blockedRetryId = feedback && submittingError instanceof ApiError && submittingError.code === "retry_in_progress"
+    ? submittingError.retryId : undefined;
+
+  function resumeBlockingRetry() {
+    if (!feedback || !blockedRetryId) return;
+    const input = { requestId: crypto.randomUUID(), mode: "retry" as const, resumeRetryId: blockedRetryId };
+    void submitDrill(() => api.startDrill(prompt.id, input), undefined, true);
+  }
+
+  const stale = attemptMode === "scheduled" && !feedback && Boolean(onStale) &&
+    submittingError instanceof ApiError && submittingError.status === 409;
   const basePosition = drill?.fen ?? prompt.fen;
   const playedPosition = playedMove && variationPositions(basePosition, [playedMove])[1];
   const positionPly = (drill?.line.length ?? 0) + (playedPosition ? 1 : 0);
@@ -175,23 +204,41 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
       {drill && drill.line.length > 0 && <p className="drill-line" aria-label="Moves played">
         {drill.line.map(({ san }) => san).join(" · ")}
       </p>}
+      {!feedback && scheduledAssisted && attemptMode === "scheduled" && <p className="due-note">
+        An undo counts as help for this scheduled attempt.
+      </p>}
       <div className="action-row prompt-controls">
         {!feedback && !drill && prompt.actions.includes("play_out") &&
           <button type="button" className="primary" disabled={locked} onClick={startDrill}>Play it out</button>}
+        {!feedback && !drill && !locked &&
+          <Link className="secondary" href={playHref({ promptId: prompt.id })}>Play vs. Stockfish</Link>}
         {!feedback && prompt.actions.includes("reveal") &&
           <button type="button" className="secondary" disabled={locked} onClick={() => play("reveal")}>Reveal answer</button>}
+        {undoSource?.id && undoSource.version !== undefined && undoSource.line.length > 0 &&
+          <button type="button" className="secondary" disabled={locked} onClick={() => undo()}>Undo last turn</button>}
         {!feedback && drill && <button type="button" className="text-button" disabled={pending || stale} onClick={() => {
           setDrill(undefined);
           setDrillRetry(undefined);
           setSubmittingError(undefined);
         }}>Back to single move</button>}
-        {feedback && <button type="button" className="secondary" onClick={() => {
+        {feedback && <button type="button" className="secondary" disabled={locked} onClick={() => {
           setAttemptMode(feedback.verdict === "ungraded" ? mode : "retry");
           setFeedback(undefined);
           setPlayedMove(undefined);
           setDrill(undefined);
           setSubmittingError(undefined);
         }}>{feedback.verdict === "ungraded" ? "Try a different move" : "Retry position"}</button>}
+        {returnToGrade && feedback?.attemptId !== returnToGrade.feedback.attemptId &&
+          <button type="button" className="text-button" disabled={pending} onClick={() => {
+            setAttemptMode(returnToGrade.mode);
+            setFeedback(returnToGrade.feedback);
+            setDrill(undefined);
+            setPlayedMove(undefined);
+            setFailedAttempt(undefined);
+            setDrillRetry(undefined);
+            setSubmittingError(undefined);
+            setReturnToGrade(undefined);
+          }}>Back to graded attempt</button>}
         {pending && <span className="muted" role="status">{drill ? "Stockfish is checking the continuation…" : playedMove ? "Checking your move…" : "Loading…"}</span>}
       </div>
       {priorError !== undefined && <ErrorNotice error={priorError} retry={() => {
@@ -200,6 +247,10 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
       }} />}
       {submittingError !== undefined && <ErrorNotice error={submittingError}
         retry={stale ? onStale : drillRetry ?? (failedAttempt ? () => { void submit(failedAttempt); } : undefined)} retryLabel={stale ? "Refresh practice queue" : undefined} />}
+      {blockedRetryId && <div className="action-row prompt-controls">
+        <button type="button" className="secondary" disabled={locked} onClick={resumeBlockingRetry}>Resume existing retry</button>
+        <button type="button" className="secondary" disabled={locked} onClick={() => undo(blockedRetryId)}>Discard retry and undo</button>
+      </div>}
       {children?.(feedback)}
     </div>
     {feedback && <FeedbackPanel key={feedback.attemptId} feedback={feedback} prompt={prompt} />}
@@ -207,8 +258,10 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
 }
 
 function FeedbackPanel({ feedback, prompt }: { feedback: Feedback; prompt: Prompt }) {
+  const verdict = feedback.verdict === "correct" && (feedback.assisted || feedback.drill?.undoCount)
+    ? "Solved with undo" : verdicts[feedback.verdict];
   return <section className="feedback-panel" aria-label="Attempt feedback" role="region">
-    <div className={`verdict verdict-${feedback.verdict}`} role="status">{verdicts[feedback.verdict]}</div>
+    <div className={`verdict verdict-${feedback.verdict}`} role="status">{verdict}</div>
     <p>{feedback.explanation}</p>
     {feedback.nextDueDate && <p className="due-note">Next due {formatDueDate(feedback.nextDueDate)}</p>}
     {feedback.drill && feedback.drill.line.length > 0 && <p className="drill-line">

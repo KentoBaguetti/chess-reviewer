@@ -20,7 +20,9 @@ func (s *Store) Rapid(ctx context.Context, size int) (progress.Report, error) {
 	}
 	var accuracy progress.Accuracy
 	err = tx.QueryRowContext(ctx, `SELECT
-		COUNT(CASE WHEN json_extract(response,'$.verdict')='correct' THEN 1 END), COUNT(*)
+		COUNT(CASE WHEN json_extract(response,'$.verdict')='correct'
+			AND COALESCE(json_extract(response,'$.assisted'),0)=0
+			AND COALESCE(json_extract(response,'$.drill.undoCount'),0)=0 THEN 1 END), COUNT(*)
 		FROM lab_attempts WHERE mode='scheduled' AND consumes_occurrence=1`).Scan(&accuracy.Correct, &accuracy.Total)
 	if err != nil {
 		return progress.Report{}, err

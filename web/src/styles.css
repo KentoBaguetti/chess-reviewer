@@ -428,6 +428,8 @@ button.square.grabbable:active { cursor: grabbing; }
 .prompt-session { display: grid; grid-template-columns: minmax(19rem, 1fr) minmax(19rem, .9fr); align-items: start; gap: clamp(1.4rem, 4vw, 2.8rem); }
 .prompt-board > .section-heading { border: 0; padding-top: 0; }
 .prompt-controls { margin: .75rem 0; }
+.play-rating-form { max-width: 32rem; margin-block: 1rem; }
+.play-rating-form .action-row { margin-top: .75rem; }
 .drill-goal {
   display: flex;
   align-items: baseline;

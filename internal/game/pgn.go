@@ -273,6 +273,19 @@ func (p Position) SAN(uci string) (string, error) {
 	return "", fmt.Errorf("illegal move %q", uci)
 }
 
+// PlayMove returns a legal move with its notation and resulting position.
+func (p Position) PlayMove(uci string, ply int) (Move, Position, error) {
+	moves := p.legalMoves()
+	for _, move := range moves {
+		if move.uci() == uci {
+			next := p.apply(move)
+			san := p.checkSuffix(move, p.baseSAN(move, moves))
+			return Move{Ply: ply, UCI: uci, SAN: san, FEN: next.FEN()}, next, nil
+		}
+	}
+	return Move{}, Position{}, fmt.Errorf("illegal move %q", uci)
+}
+
 func (p Position) checkSuffix(move boardMove, san string) string {
 	next := p.apply(move)
 	if !next.inCheck(next.black) {

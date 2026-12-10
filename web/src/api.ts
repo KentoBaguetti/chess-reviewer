@@ -1,6 +1,6 @@
 import type {
   Analysis, Attempt, Color, Drill, DrillStart, DrillStep, DueOccurrence, ErrorBody, Exercise, Feedback, Game,
-  GamePage, Job, Moment, Prompt, RapidProgress, RestorePreview, Review, SavedExercise, Status,
+  GamePage, Job, Moment, PlayGame, PlaySource, PlayTurn, Prompt, RapidProgress, RestorePreview, Review, SavedExercise, Status,
 } from "./models";
 import { fixtureRequest } from "./fixtures";
 
@@ -70,6 +70,11 @@ export const api = {
     request<Drill>(`/prompts/${id(promptId)}/drills`, { method: "POST", data }),
   drillStep: (promptId: string, drillId: string, data: DrillStep) =>
     request<Drill>(`/prompts/${id(promptId)}/drills/${id(drillId)}/steps`, { method: "POST", data }),
+  startPlay: (source: PlaySource, input: { requestId: string; rating?: number }, signal?: AbortSignal) =>
+    request<PlayGame>("/play", { method: "POST", data: { ...source, ...input }, signal }),
+  playGame: (gameId: string, signal?: AbortSignal) => request<PlayGame>(`/play/${id(gameId)}`, { signal }),
+  playTurn: (gameId: string, data: PlayTurn) =>
+    request<PlayGame>(`/play/${id(gameId)}/turns`, { method: "POST", data }),
   feedback: (promptId: string, attemptId: string, dueOccurrenceId?: string, signal?: AbortSignal) =>
     request<Feedback>(`/prompts/${id(promptId)}/attempts/${id(attemptId)}/feedback${dueOccurrenceId ? `?dueOccurrenceId=${id(dueOccurrenceId)}` : ""}`, { signal }),
   labelMoment: (momentId: string, data: { theme?: string; useful?: boolean; skipReason?: string }) =>

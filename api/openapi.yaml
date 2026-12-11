@@ -548,6 +548,18 @@ paths:
                 "$ref": "#/components/schemas/DuePrompts"
         default:
           "$ref": "#/components/responses/Error"
+  "/practice/set":
+    get:
+      summary: Build a practice set from recent analyzed games
+      description: Returns up to eight distinct positions from the most recent 20 analyzed games. A recurring theme is prioritized when supported by at least two games. Playing these positions uses retry mode.
+      responses:
+        '200':
+          description: Personalized positions and their recurring theme, when available
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/PracticeSet"}
+        default:
+          "$ref": "#/components/responses/Error"
   "/play":
     post:
       summary: Start a separate game against rated Stockfish from a source position
@@ -1428,6 +1440,23 @@ components:
             "$ref": "#/components/schemas/SavedExercise"
       required:
       - items
+    PracticeSet:
+      type: object
+      additionalProperties: false
+      required: [focus, focusGames, items]
+      properties:
+        focus: {type: [string, 'null']}
+        focusGames: {type: integer, minimum: 0}
+        items:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [promptId, theme]
+            properties:
+              promptId: {type: string}
+              theme: {type: [string, 'null']}
     DuePrompt:
       type: object
       additionalProperties: false

@@ -27,6 +27,13 @@ interface PromptSessionProps {
   children?: (feedback?: Feedback) => ReactNode;
 }
 
+interface GradeSnapshot {
+  feedback: Feedback;
+  mode: Attempt["mode"];
+  playedMove?: string;
+  drill?: Drill;
+}
+
 export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId, onFeedback, onStale, children }: PromptSessionProps) {
   const [attemptMode, setAttemptMode] = useState<Attempt["mode"]>(mode);
   const [feedback, setFeedback] = useState<Feedback>();
@@ -40,7 +47,7 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
   const [drill, setDrill] = useState<Drill>();
   const [drillRetry, setDrillRetry] = useState<() => void>();
   const [scheduledAssisted, setScheduledAssisted] = useState(false);
-  const [returnToGrade, setReturnToGrade] = useState<{ feedback: Feedback; mode: Attempt["mode"] }>();
+  const [returnToGrade, setReturnToGrade] = useState<GradeSnapshot>();
   const busy = useRef(false);
   const active = useRef(true);
 
@@ -122,7 +129,9 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
       if (result.feedback && !matchesFeedbackScope(result.feedback, resultMode === "scheduled" ? occurrence : undefined)) {
         throw new ApiError({ code: "scope_mismatch", message: "The answer belongs to a different attempt.", retryable: false }, 409);
       }
-      if (fromFinished && feedback) setReturnToGrade((original) => original ?? { feedback, mode: attemptMode });
+      if (fromFinished && feedback) {
+        setReturnToGrade((original) => original ?? { feedback, mode: attemptMode, playedMove, drill });
+      }
       setPlayedMove(undefined);
       setDrill(result);
       setAttemptMode(resultMode);
@@ -222,6 +231,9 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
           setSubmittingError(undefined);
         }}>Back to single move</button>}
         {feedback && <button type="button" className="secondary" disabled={locked} onClick={() => {
+          if (attemptMode === "scheduled" && feedback.nextDueDate) {
+            setReturnToGrade({ feedback, mode: attemptMode, playedMove, drill });
+          }
           setAttemptMode(feedback.verdict === "ungraded" ? mode : "retry");
           setFeedback(undefined);
           setPlayedMove(undefined);
@@ -232,8 +244,8 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
           <button type="button" className="text-button" disabled={pending} onClick={() => {
             setAttemptMode(returnToGrade.mode);
             setFeedback(returnToGrade.feedback);
-            setDrill(undefined);
-            setPlayedMove(undefined);
+            setDrill(returnToGrade.drill);
+            setPlayedMove(returnToGrade.playedMove);
             setFailedAttempt(undefined);
             setDrillRetry(undefined);
             setSubmittingError(undefined);
@@ -258,12 +270,17 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
 }
 
 function FeedbackPanel({ feedback, prompt }: { feedback: Feedback; prompt: Prompt }) {
-  const verdict = feedback.verdict === "correct" && (feedback.assisted || feedback.drill?.undoCount)
-    ? "Solved with undo" : verdicts[feedback.verdict];
+  let verdict = verdicts[feedback.verdict];
+  if (feedback.verdict === "correct") {
+    if (feedback.assisted || feedback.drill?.undoCount) verdict = "Solved with undo";
+    else if (feedback.nextDueDate) verdict = "Correct on the first try";
+  } else if (feedback.verdict === "incorrect" && feedback.nextDueDate) {
+    verdict = "Missed on the first try";
+  }
   return <section className="feedback-panel" aria-label="Attempt feedback" role="region">
     <div className={`verdict verdict-${feedback.verdict}`} role="status">{verdict}</div>
     <p>{feedback.explanation}</p>
-    {feedback.nextDueDate && <p className="due-note">Next due {formatDueDate(feedback.nextDueDate)}</p>}
+    {feedback.nextDueDate && <p className="due-note">Next due <time dateTime={feedback.nextDueDate}>{formatDueDate(feedback.nextDueDate)}</time></p>}
     {feedback.drill && feedback.drill.line.length > 0 && <p className="drill-line">
       <strong>Your continuation</strong> {feedback.drill.line.map(({ san }) => san).join(" · ")}
     </p>}

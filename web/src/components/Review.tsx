@@ -21,9 +21,11 @@ function ReviewSession({ review }: { review: ReviewData }) {
   const [state, setState] = useState(review);
   const [index, setIndex] = useState(Math.max(0, review.moments.findIndex((moment) => !moment.addressed)));
   const [finishing, setFinishing] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<unknown>();
   const current = state.moments[index];
   const remaining = state.moments.filter((moment) => !moment.addressed).length;
+  const pending = updating || finishing;
 
   function updateMoment(moment: MomentUpdate) {
     setState((previous) => ({
@@ -47,58 +49,65 @@ function ReviewSession({ review }: { review: ReviewData }) {
   return <>
     <div className="review-toolbar">
       {state.moments.length > 0 && <label className="player-select">Position
-        <select value={index} onChange={(event) => setIndex(Number(event.target.value))}>
+        <select value={index} disabled={pending} onChange={(event) => setIndex(Number(event.target.value))}>
           {state.moments.map((moment, position) =>
             <option value={position} key={moment.id}>{position + 1} of {state.moments.length}{moment.addressed ? " · Reviewed" : ""}</option>)}
         </select>
       </label>}
       <div className="action-row">
         {state.complete ? <span className="complete-mark" role="status">Review complete</span>
-          : <button type="button" className="primary" disabled={remaining > 0 || finishing} onClick={() => { void finish(); }}>
+          : <button type="button" className="primary" disabled={remaining > 0 || pending} onClick={() => { void finish(); }}>
             {finishing ? "Finishing…" : "Finish review"}
           </button>}
       </div>
     </div>
     {error !== undefined && <ErrorNotice error={error} />}
     {!current && <EmptyState title="No positions to review"><p>Analysis found no decisions that met the review threshold.</p></EmptyState>}
-    {current && <ReviewPosition key={current.id} moment={current} onChange={updateMoment}
+    {current && <ReviewPosition key={current.id} moment={current} onChange={updateMoment} pending={pending} onPending={setUpdating}
       onNext={index + 1 < state.moments.length ? () => setIndex(index + 1) : undefined} />}
   </>;
 }
 
-function ReviewPosition({ moment, onChange, onNext }: { moment: Moment; onChange: (moment: MomentUpdate) => void; onNext?: () => void }) {
+interface ReviewPositionProps {
+  moment: Moment;
+  onChange: (moment: MomentUpdate) => void;
+  onNext?: () => void;
+  pending: boolean;
+  onPending: (pending: boolean) => void;
+}
+
+function ReviewPosition(props: ReviewPositionProps) {
+  const { moment, onChange } = props;
   const prompt = useResource((signal) => api.prompt(moment.promptId, signal), moment.promptId);
   const [previous] = useState(moment.attemptId ?? undefined);
 
   return <LoadState resource={prompt}>{(value) =>
     <PromptSession prompt={value} mode="review" previousAttemptId={previous} onFeedback={(feedback, mode) => {
       if (mode === "review") onChange({ id: moment.id, addressed: true, attemptId: feedback.attemptId });
-    }}>{(feedback) => <MomentActions moment={moment} revealed={Boolean(feedback)} onChange={onChange} onNext={onNext} />}</PromptSession>
+    }}>{(feedback) => <MomentActions {...props} revealed={Boolean(feedback)} />}</PromptSession>
   }</LoadState>;
 }
 
-function MomentActions({ moment, revealed, onChange, onNext }:
-  { moment: Moment; revealed: boolean; onChange: (moment: MomentUpdate) => void; onNext?: () => void }) {
+function MomentActions({ moment, revealed, onChange, onNext, pending, onPending }: ReviewPositionProps & { revealed: boolean }) {
   const [theme, setTheme] = useState(moment.theme ?? "");
   const [reason, setReason] = useState(moment.skipReason ?? "");
   const [error, setError] = useState<unknown>();
-  const [pending, setPending] = useState(false);
   const [exercise, setExercise] = useState<Exercise>();
 
   async function change(data: { theme?: string; useful?: boolean; skipReason?: string }) {
-    setPending(true);
+    onPending(true);
     setError(undefined);
     try {
       onChange(await api.labelMoment(moment.id, data));
     } catch (problem) {
       setError(problem);
     } finally {
-      setPending(false);
+      onPending(false);
     }
   }
 
   async function save() {
-    setPending(true);
+    onPending(true);
     setError(undefined);
     try {
       const saved = await api.saveExercise(moment.id);
@@ -107,7 +116,7 @@ function MomentActions({ moment, revealed, onChange, onNext }:
     } catch (problem) {
       setError(problem);
     } finally {
-      setPending(false);
+      onPending(false);
     }
   }
 
@@ -143,7 +152,7 @@ function MomentActions({ moment, revealed, onChange, onNext }:
     <div className="action-row">
       <button type="button" className="primary" disabled={pending || Boolean(exercise ?? moment.exerciseId)}
         onClick={() => { void save(); }}>{exercise || moment.exerciseId ? "Saved to practice" : "Save to practice"}</button>
-      {onNext && <button type="button" className="secondary" onClick={onNext}>Next position</button>}
+      {onNext && <button type="button" className="secondary" disabled={pending} onClick={onNext}>Next position</button>}
     </div>
     {exercise && <p className="muted" role="status">Due {formatDueDate(exercise.dueDate)}. <Link href="/practice">View saved exercises</Link></p>}
     {error !== undefined && <ErrorNotice error={error} />}

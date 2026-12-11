@@ -1,35 +1,43 @@
 import { useState } from "react";
 import { api } from "../api";
-import type { DueOccurrence, SavedExercise } from "../models";
+import type { DueOccurrence, PracticeSet, SavedExercise } from "../models";
 import { Link } from "../navigation";
 import { useResource } from "../resources";
 import { formatDueDate, PromptSession } from "./Prompt";
+import { PracticeSetIntro, PracticeSetSession } from "./PracticeSet";
 import { EmptyState, Loading, LoadState } from "./States";
 
 export function Practice() {
   const due = useResource(api.due, "practice");
   const saved = useResource(api.exercises, "practice");
   const [selected, setSelected] = useState<SavedExercise>();
+  const [activeSet, setActiveSet] = useState<PracticeSet>();
+
   return <>
-    <div className="page-heading"><h1>Practice</h1></div>
-    {selected ? <SavedPosition key={selected.id} exercise={selected} onBack={() => {
-      setSelected(undefined);
-      due.reload();
-    }} /> : due.loading ? <Loading text="Loading the practice queue…" /> : <LoadState resource={due}>{({ items }) =>
-      <DueSession key={items.map(({ occurrenceId }) => occurrenceId).join(",")} items={items} onRefresh={due.reload} onRecorded={saved.reload} />
-    }</LoadState>}
-    <section className="saved-practice" aria-labelledby="saved-exercises">
-      <header className="section-heading"><h2 id="saved-exercises">Saved exercises</h2></header>
-      <LoadState resource={saved}>{({ items }) => items.length ? <ul>
-        {items.map((exercise) => <li key={exercise.id}>
-          <Link href={`/games/${encodeURIComponent(exercise.gameId)}?ply=${exercise.ply}`}>
-            {exercise.white} vs. {exercise.black}
-          </Link>
-          <time dateTime={exercise.dueDate}>Due {formatDueDate(exercise.dueDate)}</time>
-          <button type="button" className="secondary" onClick={() => setSelected(exercise)}>Practice now</button>
-        </li>)}
-      </ul> : <p className="muted">Positions you save during game review appear here.</p>}</LoadState>
-    </section>
+    <div hidden={Boolean(activeSet)}>
+      <div className="page-heading"><h1>Practice</h1></div>
+      <div hidden={Boolean(selected)}>
+        {due.loading ? <Loading text="Loading the practice queue…" /> : <LoadState resource={due}>{({ items }) =>
+          <DueSession key={items.map(({ occurrenceId }) => occurrenceId).join(",")} items={items} onRefresh={due.reload} onRecorded={saved.reload} />
+        }</LoadState>}
+        <PracticeSetIntro onStart={setActiveSet} />
+      </div>
+      {selected && <SavedPosition key={selected.id} exercise={selected} onBack={() => setSelected(undefined)} />}
+      <section className="saved-practice" aria-labelledby="saved-exercises">
+        <header className="section-heading"><h2 id="saved-exercises">Saved exercises</h2></header>
+        <LoadState resource={saved}>{({ items }) => items.length ? <ul>
+          {items.map((exercise) => <li key={exercise.id}>
+            <Link href={`/games/${encodeURIComponent(exercise.gameId)}?ply=${exercise.ply}`}>
+              {exercise.white} vs. {exercise.black}
+            </Link>
+            <time dateTime={exercise.dueDate}>Due {formatDueDate(exercise.dueDate)}</time>
+            <button type="button" className="secondary" onClick={() => setSelected(exercise)}>Practice now</button>
+          </li>)}
+        </ul> : <p className="muted">Positions you save during game review appear here.</p>}</LoadState>
+      </section>
+    </div>
+    {activeSet && <PracticeSetSession set={activeSet} saved={saved.value?.items ?? []}
+      onSaved={saved.reload} onBack={() => setActiveSet(undefined)} />}
   </>;
 }
 

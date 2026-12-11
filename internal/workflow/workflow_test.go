@@ -16,6 +16,7 @@ import (
 	"chesslab/internal/analysis"
 	"chesslab/internal/api"
 	"chesslab/internal/engine"
+	"chesslab/internal/game"
 	"chesslab/internal/jobs"
 	"chesslab/internal/progress"
 	"chesslab/internal/storage/sqlite"
@@ -234,6 +235,18 @@ func TestReviewPracticeAndRestore(t *testing.T) {
 	if result := send(handler, "POST", attemptPath, miss, ""); result.Code != 409 {
 		t.Fatalf("stale occurrence could schedule again: %s", result.Body)
 	}
+	if err := app.sql.Close(); err != nil {
+		t.Fatal(err)
+	}
+	app = newPracticeTestApp(t, dir, clock)
+	handler = app.handler
+	if got := decodeResponse[list[DuePrompt]](t, send(handler, "GET", "/practice/due", nil, ""), 200); len(got.Items) != 0 {
+		t.Fatalf("solved occurrence returned after restart: %+v", got)
+	}
+	rescheduled := decodeResponse[list[SavedExercise]](t, send(handler, "GET", "/exercises", nil, ""), 200)
+	if len(rescheduled.Items) != 1 || rescheduled.Items[0].ID != exercise.ID || rescheduled.Items[0].DueDate != *feedback.NextDueDate {
+		t.Fatalf("next due date did not survive restart: %+v", rescheduled)
+	}
 	now = now.AddDate(0, 0, 1)
 	second := onlyDue(t, handler)
 	if second.OccurrenceID == due.OccurrenceID {
@@ -291,6 +304,47 @@ func TestReviewPracticeAndRestore(t *testing.T) {
 	}
 	if files, err := os.ReadDir(filepath.Join(newDir, "restore-recovery")); err != nil || len(files) != 1 {
 		t.Fatalf("missing pre-restore copy: %v, %v", files, err)
+	}
+}
+
+func TestDueQueueOverdueFirstAtLocalMidnight(t *testing.T) {
+	zone, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 9, 3, 12, 0, 0, 0, zone).UTC()
+	app := newPracticeTestApp(t, t.TempDir(), func() time.Time { return now })
+	handler := app.handler
+	decodeResponse[map[string]any](t, send(handler, "PATCH", "/settings", []byte(`{"timezone":"America/Santiago"}`), ""), 200)
+	imported := decodeResponse[importResult](t, send(handler, "POST", "/imports/pgn", importBody(t, "white.pgn"), ""), 200)
+	gamePath := "/games/" + imported.GameID
+	record := decodeResponse[game.Game](t, send(handler, "GET", gamePath, nil, ""), 200)
+	// Due queue entries only need the positions. Grader evidence is not read here.
+	if err := app.store.SaveAnalysis(t.Context(), record.ID, "due-order", "white", []byte(`{}`), []AnalysisMoment{
+		{Ply: 0, FEN: record.InitialFEN, Side: "white", Evidence: []byte(`{}`)},
+		{Ply: 2, FEN: record.Moves[1].FEN, Side: "white", Evidence: []byte(`{}`)},
+		{Ply: 4, FEN: record.Moves[3].FEN, Side: "white", Evidence: []byte(`{}`)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	review := decodeResponse[Review](t, send(handler, "GET", gamePath+"/review", nil, ""), 200)
+	save := func(moment ReviewMoment) Exercise {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"momentId": moment.ID})
+		return decodeResponse[Exercise](t, send(handler, "POST", "/exercises", body, ""), 200)
+	}
+	overdue := save(review.Moments[0])
+	now = time.Date(2026, 9, 5, 0, 30, 0, 0, zone).UTC()
+	tomorrow := save(review.Moments[1])
+	now = time.Date(2026, 9, 5, 23, 59, 0, 0, zone).UTC()
+	if due := onlyDue(t, handler); due.ExerciseID != overdue.ID {
+		t.Fatalf("unexpected exercise before the local day changes: %+v", due)
+	}
+	now = now.Add(time.Minute)
+	future := save(review.Moments[2])
+	due := decodeResponse[list[DuePrompt]](t, send(handler, "GET", "/practice/due", nil, ""), 200)
+	if len(due.Items) != 2 || due.Items[0].ExerciseID != overdue.ID || due.Items[1].ExerciseID != tomorrow.ID || future.DueDate != "2026-09-07" {
+		t.Fatalf("want overdue %s, then today's %s, with %s excluded: %+v", overdue.ID, tomorrow.ID, future.ID, due)
 	}
 }
 

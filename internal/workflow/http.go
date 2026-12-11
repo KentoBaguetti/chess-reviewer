@@ -50,6 +50,7 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+api.Prefix+"/exercises", h.saveExercise)
 	mux.HandleFunc("GET "+api.Prefix+"/exercises", h.exercises)
 	mux.HandleFunc("GET "+api.Prefix+"/practice/due", h.due)
+	mux.HandleFunc("GET "+api.Prefix+"/practice/set", h.practiceSet)
 	mux.HandleFunc("POST "+api.Prefix+"/play", h.startPlay)
 	mux.HandleFunc("GET "+api.Prefix+"/play/{id}", h.getPlay)
 	mux.HandleFunc("POST "+api.Prefix+"/play/{id}/turns", h.turnPlay)
@@ -406,6 +407,11 @@ func (h *HTTP) due(w http.ResponseWriter, r *http.Request) {
 	}
 	items, err := h.store.Due(r.Context(), zone)
 	write(w, list[DuePrompt]{items}, err)
+}
+
+func (h *HTTP) practiceSet(w http.ResponseWriter, r *http.Request) {
+	value, err := h.store.PracticeSet(r.Context())
+	write(w, value, err)
 }
 
 func (h *HTTP) rapid(w http.ResponseWriter, r *http.Request) {

@@ -83,20 +83,35 @@ test("PGN import opens replay, preserves the selected position on refresh and fl
   await page.getByRole("button", { name: "e5, black pawn" }).waitFor();
 });
 
-test("refresh replaces a stale practice occurrence and the new one stays blind", async (t) => {
-  let queueReads = 0;
+test("scheduled practice preserves its grade and reopens blind at the next occurrence", async (t) => {
+  let stale = true;
+  let solved = false;
+  let nextDay = false;
   const attempts = [];
-  const page = await pageWithAPI(t, (path, request, reply) => {
-    if (path === "/api/v1/practice/due") return reply({
-      items: [{ promptId: "p1", exerciseId: "e1", occurrenceId: `d${++queueReads}`, dueDate: "2026-12-10" }],
-    });
+  const grading = Promise.withResolvers();
+  t.after(grading.resolve);
+  const page = await pageWithAPI(t, async (path, request, reply) => {
+    if (path === "/api/v1/practice/due") {
+      if (solved && !nextDay) return reply({ items: [] });
+      return reply({ items: [{ promptId: "p1", exerciseId: "e1", occurrenceId: nextDay ? "d3" : stale ? "d1" : "d2",
+        dueDate: nextDay ? "2026-12-11" : "2026-12-10" }] });
+    }
+    if (path === "/api/v1/exercises") return reply({ items: [{ id: "e1", momentId: "p1", gameId: "g1",
+      white: "River", black: "Alder", ply: 0, dueDate: solved ? "2026-12-11" : "2026-12-10" }] });
+    if (path === "/api/v1/practice/set") return reply({ focus: null, focusGames: 0, items: [{ promptId: "p2", theme: null }] });
     if (path === "/api/v1/prompts/p1") return reply(fixtures.blind);
+    if (path === "/api/v1/prompts/p2") return reply({ ...fixtures.blind, id: "p2" });
     if (path === "/api/v1/prompts/p1/attempts") {
       const attempt = request.postDataJSON();
       attempts.push(attempt);
-      return attempt.dueOccurrenceId === "d1"
-        ? reply({ code: "conflict", message: "This state has changed.", retryable: false }, 409)
-        : reply({ ...fixtures.feedback, attemptId: "d2-answer", dueOccurrenceId: "d2" });
+      if (attempt.dueOccurrenceId === "d1") {
+        stale = false;
+        return reply({ code: "conflict", message: "This state has changed.", retryable: false }, 409);
+      }
+      if (attempt.mode === "retry") return reply({ ...fixtures.feedback, attemptId: "extra-answer", dueOccurrenceId: null, nextDueDate: null });
+      await grading.promise;
+      solved = true;
+      return reply({ ...fixtures.feedback, attemptId: "d2-answer", dueOccurrenceId: "d2" });
     }
     return reply(fixtures.failed.error, 404);
   });
@@ -109,11 +124,207 @@ test("refresh replaces a stale practice occurrence and the new one stays blind",
 
   await page.getByRole("button", { name: "e1, white rook" }).click();
   await page.getByRole("button", { name: "e8, empty" }).click();
+  await page.getByText("Checking your move…").waitFor();
+  await page.getByRole("button", { name: "Start practice set" }).click();
+  await page.getByRole("heading", { name: "Your practice set", exact: true }).waitFor();
+  grading.resolve();
+  await page.getByRole("button", { name: "Back to practice" }).click();
   await page.getByText(fixtures.feedback.explanation).waitFor();
+  const feedback = page.getByRole("region", { name: "Attempt feedback" });
+  await feedback.getByText("Correct on the first try", { exact: true }).waitFor();
+  await feedback.locator('time[datetime="2026-12-11"]').waitFor();
+  await page.locator('section[aria-labelledby="saved-exercises"] time[datetime="2026-12-11"]').waitFor();
+  assert.equal(await feedback.getByRole("link", { name: "Open source game" }).getAttribute("href"), "/games/g1?ply=0");
   assert.equal(attempts[1].move, "e1e8");
   assert.deepEqual(attempts.map(({ dueOccurrenceId }) => dueOccurrenceId), ["d1", "d2"]);
+
+  await page.getByRole("button", { name: "Retry position" }).click();
+  await page.getByRole("button", { name: "e1, white rook" }).click();
+  await page.getByRole("button", { name: "e8, empty" }).click();
+  await feedback.getByText("Correct", { exact: true }).waitFor();
+  assert.equal(attempts[2].mode, "retry");
+  assert.equal(attempts[2].dueOccurrenceId, undefined);
+  assert.equal(await feedback.locator("time").count(), 0);
+  await page.getByRole("button", { name: "Back to graded attempt" }).click();
+  await feedback.getByText("Correct on the first try", { exact: true }).waitFor();
+  await feedback.locator('time[datetime="2026-12-11"]').waitFor();
+
   await page.getByRole("button", { name: "Finish practice" }).click();
   await page.getByText("No exercises due").waitFor();
+  await page.reload();
+  await page.getByText("No exercises due").waitFor();
+  await page.locator('section[aria-labelledby="saved-exercises"] time[datetime="2026-12-11"]').waitFor();
+
+  nextDay = true;
+  await page.reload();
+  await page.getByRole("button", { name: "Reveal answer" }).waitFor();
+  assert.equal(await feedback.count(), 0);
+});
+
+test("a personalized practice set plays blind and saves only on request", async (t) => {
+  const exercises = [];
+  const attempts = [];
+  const firstSave = Promise.withResolvers();
+  const lastSave = Promise.withResolvers();
+  t.after(() => { firstSave.resolve(); lastSave.resolve(); });
+  let saveAttempts = 0;
+  const page = await pageWithAPI(t, async (path, request, reply) => {
+    if (path === "/api/v1/practice/due") return reply({ items: [] });
+    if (path === "/api/v1/practice/set") return reply({ focus: "Spotting threats", focusGames: 2, items: [
+      { promptId: "p1", theme: "Spotting threats" }, { promptId: "p2", theme: "Spotting threats" },
+      { promptId: "p3", theme: "Spotting threats" },
+    ] });
+    if (path === "/api/v1/exercises") {
+      if (request.method() === "POST") {
+        const { momentId } = request.postDataJSON();
+        saveAttempts++;
+        if (saveAttempts === 1 || momentId === "p3") {
+          await (momentId === "p3" ? lastSave.promise : firstSave.promise);
+          return reply({ code: "save_failed", message: "Could not save this position.", retryable: true }, 500);
+        }
+        assert.equal(momentId, "p1");
+        const exercise = { id: "e1", momentId, dueDate: "2026-12-11" };
+        exercises.push({ ...exercise, gameId: "g1", white: "River", black: "Alder", ply: 0 });
+        return reply(exercise);
+      }
+      return reply({ items: exercises });
+    }
+    if (path === "/api/v1/prompts/p1" || path === "/api/v1/prompts/p3") return reply({ ...fixtures.blind, id: path.split("/").at(-1) });
+    if (path === "/api/v1/prompts/p2") return reply({ code: "not_found", message: "Prompt unavailable.", retryable: false }, 404);
+    if (path === "/api/v1/prompts/p1/attempts" || path === "/api/v1/prompts/p3/attempts") {
+      const attempt = request.postDataJSON();
+      attempts.push(attempt);
+      return reply({ ...fixtures.feedback, verdict: "revealed", dueOccurrenceId: null, nextDueDate: null });
+    }
+    return reply(fixtures.failed.error, 404);
+  });
+
+  await page.goto(`${origin}/practice`);
+  await page.getByRole("heading", { name: "No exercises due" }).waitFor();
+  await page.getByText("came up in 2 of your recent games", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "Start practice set" }).click();
+  await page.getByText("Position 1 of 3").waitFor();
+  const feedback = page.getByRole("region", { name: "Attempt feedback" });
+  assert.equal(await feedback.count(), 0);
+  await page.getByRole("button", { name: "Reveal answer" }).click();
+  await feedback.getByText("Answer revealed").waitFor();
+  assert.equal(attempts[0].mode, "retry");
+  assert.equal(attempts[0].dueOccurrenceId, undefined);
+  assert.equal(exercises.length, 0);
+
+  await page.getByRole("button", { name: "Save to practice", exact: true }).click();
+  assert.ok(await page.getByRole("button", { name: "Next position" }).isDisabled());
+  assert.ok(await page.getByRole("button", { name: "Back to practice" }).isDisabled());
+  firstSave.resolve();
+  await page.getByRole("alert").getByText("Could not save this position.").waitFor();
+  await page.getByRole("button", { name: "Save to practice", exact: true }).click();
+  await page.getByRole("button", { name: "Saved to practice", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Next position" }).click();
+  await page.getByRole("heading", { name: "Position unavailable" }).waitFor();
+  await page.getByRole("button", { name: "Skip position" }).click();
+  await page.getByText("Position 3 of 3").waitFor();
+  await page.getByRole("button", { name: "Reveal answer" }).waitFor();
+  assert.equal(await feedback.count(), 0);
+  await page.getByRole("button", { name: "Reveal answer" }).click();
+  await feedback.getByText("Answer revealed").waitFor();
+  const finish = page.getByRole("button", { name: "Finish practice set" });
+  await page.getByRole("button", { name: "Save to practice", exact: true }).click();
+  assert.ok(await finish.isDisabled());
+  lastSave.resolve();
+  await page.getByRole("alert").getByText("Could not save this position.").waitFor();
+  await finish.click();
+  await page.getByRole("heading", { name: "No exercises due" }).waitFor();
+  await page.getByRole("link", { name: "River vs. Alder" }).waitFor();
+  assert.equal(exercises.length, 1);
+});
+
+test("game review holds its position while saving and allows a failed save to be retried", async (t) => {
+  const saving = Promise.withResolvers();
+  t.after(saving.resolve);
+  let saves = 0;
+  const page = await pageWithAPI(t, async (path, request, reply) => {
+    if (path === `/api/v1/games/${game.id}/review`) return reply({ gameId: game.id, complete: false,
+      moments: ["p1", "p2"].map((id) => ({ id, promptId: id, ply: 0, addressed: true, attemptId: null,
+        theme: null, useful: null, skipReason: null, exerciseId: null })) });
+    if (path === "/api/v1/prompts/p1") return reply(fixtures.blind);
+    if (path === "/api/v1/exercises") {
+      assert.equal(request.postDataJSON().momentId, "p1");
+      if (++saves === 1) {
+        await saving.promise;
+        return reply({ code: "save_failed", message: "Could not save this position.", retryable: true }, 500);
+      }
+      return reply({ id: "e1", momentId: "p1", dueDate: "2026-12-11" });
+    }
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(`${origin}/games/${game.id}/review`);
+  await page.getByRole("button", { name: "Save to practice", exact: true }).click();
+  assert.ok(await page.getByRole("combobox", { name: "Position" }).isDisabled());
+  assert.ok(await page.getByRole("button", { name: "Next position" }).isDisabled());
+  assert.ok(await page.getByRole("button", { name: "Finish review" }).isDisabled());
+  saving.resolve();
+  await page.getByRole("alert").getByText("Could not save this position.").waitFor();
+  await page.getByRole("button", { name: "Save to practice", exact: true }).click();
+  await page.getByRole("button", { name: "Saved to practice", exact: true }).waitFor();
+  assert.equal(saves, 2);
+});
+
+test("returning from a scheduled drill retry restores its final board and grade", async (t) => {
+  const fen = "7k/8/5K2/8/8/8/8/5Q2 w - - 0 1";
+  const goal = { kind: "mate", moves: 2 };
+  const view = { id: "scheduled-drill", version: 0, fen, goal, line: [] };
+  const first = { ply: 1, uci: "f1g2", san: "Qg2", fen: "7k/8/5K2/8/8/8/6Q1/8 b - - 1 1" };
+  const reply = { ply: 2, uci: "h8h7", san: "Kh7", fen: "8/7k/5K2/8/8/8/6Q1/8 w - - 2 2" };
+  const last = { ply: 3, uci: "g2g7", san: "Qg7#", fen: "8/6Qk/5K2/8/8/8/8/8 b - - 3 2" };
+  const grading = Promise.withResolvers();
+  t.after(grading.resolve);
+  const page = await pageWithAPI(t, async (path, request, respond) => {
+    if (path === "/api/v1/practice/due") return respond({ items: [
+      { promptId: "p1", exerciseId: "e1", occurrenceId: "d1", dueDate: "2026-12-10" },
+    ] });
+    if (path === "/api/v1/exercises") return respond({ items: [] });
+    if (path === "/api/v1/practice/set") return respond({ focus: null, focusGames: 0, items: [{ promptId: "p2", theme: null }] });
+    if (path === "/api/v1/prompts/p1") return respond({ ...fixtures.blind, fen, actions: ["move", "reveal", "play_out"] });
+    if (path === "/api/v1/prompts/p2") return respond({ ...fixtures.blind, id: "p2" });
+    if (path === "/api/v1/prompts/p1/drills") return respond(view);
+    if (path === "/api/v1/prompts/p1/drills/scheduled-drill/steps") {
+      const { move } = request.postDataJSON();
+      if (move === first.uci) return respond({ ...view, version: 1, fen: reply.fen, line: [first, reply] });
+      assert.equal(move, last.uci);
+      await grading.promise;
+      const line = [first, reply, last];
+      const moves = line.map(({ uci }) => uci);
+      const san = line.map((step) => step.san);
+      const drill = { id: view.id, version: 2, goal, line };
+      return respond({ ...drill, fen: last.fen, feedback: {
+        ...fixtures.feedback, drill, playedLine: moves, playedSAN: san, betterLine: moves, betterSAN: san,
+        explanation: "You delivered checkmate.",
+      } });
+    }
+    return respond(fixtures.failed.error, 404);
+  });
+
+  const board = page.locator(".prompt-board");
+  const finalQueen = board.locator('[data-square="g7"].last-move .piece-white');
+  await page.goto(`${origin}/practice`);
+  await board.getByRole("button", { name: "Play it out" }).click();
+  await board.getByRole("button", { name: "f1, white queen" }).click();
+  await board.getByRole("button", { name: "g2, empty" }).click();
+  await board.getByRole("button", { name: "g2, white queen" }).click();
+  await board.getByRole("button", { name: "g7, empty" }).click();
+  await page.getByText("Stockfish is checking the continuation…").waitFor();
+  await page.getByRole("button", { name: "Start practice set" }).click();
+  grading.resolve();
+  await page.getByRole("button", { name: "Back to practice" }).click();
+  await finalQueen.waitFor();
+
+  await board.getByRole("button", { name: "Retry position" }).click();
+  await board.getByRole("button", { name: "f1, white queen" }).waitFor();
+  await board.getByRole("button", { name: "Back to graded attempt" }).click();
+  await finalQueen.waitFor();
+  await board.getByText("Deliver mate in 2 moves").waitFor();
+  await page.getByText("Correct on the first try", { exact: true }).waitFor();
+  await page.getByRole("region", { name: "Attempt feedback" }).locator('time[datetime="2026-12-11"]').waitFor();
 });
 
 test("saved exercises are visible before they are due and can be played out", async (t) => {
@@ -185,6 +396,7 @@ test("saved exercises are visible before they are due and can be played out", as
   await page.getByRole("button", { name: "Undo last turn" }).click();
   await page.getByRole("button", { name: "Back to graded attempt" }).click();
   await page.getByText("You delivered checkmate.").waitFor();
+  await page.locator('.prompt-board [data-square="g7"].last-move .piece-white').waitFor();
   await page.getByRole("button", { name: "Undo last turn" }).click();
   await page.getByRole("button", { name: "Resume existing retry" }).click();
   await page.getByRole("button", { name: "f1, white queen" }).waitFor();

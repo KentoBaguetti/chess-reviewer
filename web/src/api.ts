@@ -1,6 +1,6 @@
 import type {
   Analysis, Attempt, Color, Drill, DrillStart, DrillStep, DueOccurrence, ErrorBody, Exercise, Feedback, Game,
-  GamePage, Job, Moment, PlayGame, PlaySource, PlayTurn, Prompt, RapidProgress, RestorePreview, Review, SavedExercise, Status,
+  GamePage, Job, Moment, PlayGame, PlaySource, PlayTurn, PracticeSet, Prompt, RapidProgress, RestorePreview, Review, SavedExercise, Status,
 } from "./models";
 import { fixtureRequest } from "./fixtures";
 
@@ -91,4 +91,5 @@ export const api = {
   restore: (raw: string, token: string) =>
     request<{ counts: Record<string, number> }>("/restore", { method: "POST", raw, headers: { "X-Restore-Token": token } }),
   due: (signal?: AbortSignal) => request<{ items: DueOccurrence[] }>("/practice/due", { signal }),
+  practiceSet: (signal?: AbortSignal) => request<PracticeSet>("/practice/set", { signal }),
 };

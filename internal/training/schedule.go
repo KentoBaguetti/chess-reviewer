@@ -12,7 +12,7 @@ func Date(now time.Time, zone *time.Location) string {
 }
 
 func Tomorrow(now time.Time, zone *time.Location) string {
-	return now.In(zone).AddDate(0, 0, 1).Format(DateLayout)
+	return daysFrom(now, zone, 1)
 }
 
 // Advance returns the stored step and due date after a completed occurrence.
@@ -23,6 +23,12 @@ func Advance(now time.Time, zone *time.Location, step int, solved bool) (int, st
 	}
 
 	step = min(max(step, 0), len(intervals)-1)
-	due := now.In(zone).AddDate(0, 0, intervals[step]).Format(DateLayout)
+	due := daysFrom(now, zone, intervals[step])
 	return min(step+1, len(intervals)-1), due
+}
+
+func daysFrom(now time.Time, zone *time.Location, days int) string {
+	year, month, day := now.In(zone).Date()
+	// Advance the date without carrying a local time that DST may skip.
+	return time.Date(year, month, day+days, 0, 0, 0, 0, time.UTC).Format(DateLayout)
 }

@@ -183,6 +183,17 @@ export interface SavedExercise extends Exercise {
   ply: number;
 }
 
+export interface PracticeSetItem {
+  promptId: string;
+  theme: string | null;
+}
+
+export interface PracticeSet {
+  focus: string | null;
+  focusGames: number;
+  items: PracticeSetItem[];
+}
+
 export interface DueOccurrence {
   occurrenceId: string;
   exerciseId: string;

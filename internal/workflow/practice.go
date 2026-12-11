@@ -177,7 +177,7 @@ type evidence struct {
 func findEvidence(ctx context.Context, db querier, promptID, mode string) (evidence, error) {
 	var result evidence
 	err := db.QueryRowContext(ctx, `SELECT m.evidence,m.game_id,m.ply FROM lab_moments m WHERE m.id=? AND (
-		(?='review' AND EXISTS (
+		(? IN ('review','retry') AND EXISTS (
 			SELECT 1 FROM lab_analysis a JOIN games g ON g.id=a.game_id AND g.player_color=a.player_color
 			WHERE a.game_id=m.game_id AND a.revision=m.revision))
 		OR (?='scheduled' AND EXISTS(SELECT 1 FROM lab_exercises e WHERE e.moment_id=m.id))

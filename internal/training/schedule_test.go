@@ -28,3 +28,22 @@ func TestAdvance(t *testing.T) {
 		t.Fatalf("miss resets the step and date, got %d and %s", step, due)
 	}
 }
+
+func TestDueDateAcrossSkippedMidnight(t *testing.T) {
+	zone, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// At the start of September 6 the clocks jump from midnight to 1 a.m.
+	now := time.Date(2026, 9, 5, 0, 30, 0, 0, zone).UTC()
+	const want = "2026-09-06"
+	if got := Tomorrow(now, zone); got != want {
+		t.Fatalf("due date after saving = %s, want %s", got, want)
+	}
+	if step, due := Advance(now, zone, 0, true); step != 1 || due != want {
+		t.Fatalf("due date after solving = %s at step %d, want %s at step 1", due, step, want)
+	}
+	if step, due := Advance(now, zone, 2, false); step != 0 || due != want {
+		t.Fatalf("due date after a miss = %s at step %d, want %s at step 0", due, step, want)
+	}
+}

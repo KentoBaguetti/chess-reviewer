@@ -50,6 +50,8 @@ export function fixtureRequest<T>(path: string, options: { method?: string; data
     result = game;
   } else if (pathname === "/jobs" || pathname === "/exercises" || pathname === "/practice/due") {
     result = { items: [] };
+  } else if (pathname === "/practice/set") {
+    result = { focus: null, focusGames: 0, items: [] };
   } else {
     throw new ApiError({ code: "not_found", message: "This item is unavailable in fixture mode.", retryable: false }, 404);
   }

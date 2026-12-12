@@ -25,6 +25,7 @@ import (
 
 type analysisTestEngine struct {
 	blocked     chan struct{}
+	resume      chan struct{}
 	blockedOnce atomic.Bool
 	firstScans  atomic.Int32
 	unavailable bool
@@ -44,8 +45,11 @@ func (e *analysisTestEngine) Search(ctx context.Context, request engine.Request)
 	}
 	if e.blocked != nil && len(request.Moves) == 1 && e.blockedOnce.CompareAndSwap(false, true) {
 		close(e.blocked)
-		<-ctx.Done()
-		return engine.Result{}, ctx.Err()
+		select {
+		case <-ctx.Done():
+			return engine.Result{}, ctx.Err()
+		case <-e.resume:
+		}
 	}
 
 	// Use the real chess rules to provide legal continuations for all graph positions.
@@ -273,5 +277,34 @@ func TestAnalysisEngineUnavailableIsRetryable(t *testing.T) {
 	failure := analysisRequest[jobs.Failure](t, handler, http.MethodPost, "/games/"+gameID+"/analysis", nil, http.StatusServiceUnavailable)
 	if failure.Code != "engine_unavailable" || !failure.Retryable {
 		t.Fatalf("unexpected engine availability response: %+v", failure)
+	}
+}
+
+func TestAnalysisColorChangesBeforeSave(t *testing.T) {
+	e := &analysisTestEngine{blocked: make(chan struct{}), resume: make(chan struct{})}
+	handler, _ := openAnalysisTestServer(t, t.TempDir(), e)
+	route := "/games/" + importAnalysisFixture(t, handler)
+	id := startAnalysisRequest(t, handler, route+"/analysis")
+	timeout := time.After(5 * time.Second)
+	select {
+	case <-e.blocked:
+	case <-timeout:
+		t.Fatal("search did not start")
+	}
+	analysisRequest[game.Game](t, handler, http.MethodPatch, route, map[string]string{"playerColor": "black"}, http.StatusOK)
+	close(e.resume)
+	for {
+		j := analysisRequest[jobs.Job](t, handler, http.MethodGet, "/jobs/"+id, nil, http.StatusOK)
+		if j.State == "failed" {
+			if j.Error == nil || j.Error.Code != "game_changed" || j.Error.Retryable {
+				t.Fatalf("wrong failure: %+v", j.Error)
+			}
+			return
+		}
+		select {
+		case <-timeout:
+			t.Fatalf("unexpected job state %s", j.State)
+		case <-time.After(5 * time.Millisecond):
+		}
 	}
 }

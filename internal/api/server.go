@@ -75,6 +75,11 @@ func legalMoves(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.ServeChecked(w, r, s.Mux)
+}
+
+// ServeChecked applies host and origin checks before any workflow middleware.
+func (s *Server) ServeChecked(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	if !IsLoopbackHost(r.Host) {
 		WriteError(w, http.StatusForbidden, "forbidden_host", "Open Chess Lab using its local address.", false)
 		return
@@ -87,7 +92,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, Prefix+"/") {
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	s.Mux.ServeHTTP(w, r)
+	next.ServeHTTP(w, r)
 }
 
 func IsLoopbackHost(hostPort string) bool {

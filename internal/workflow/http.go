@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"chesslab/internal/analysis"
@@ -29,12 +28,11 @@ type HTTP struct {
 	analysis *AnalysisJobs
 	coach    coaching.Provider
 	backup   *Backup
-	gate     sync.RWMutex
 }
 
 func NewHTTP(store *Store, games *sqlite.Store, manager *jobs.Manager, analysisJobs *AnalysisJobs) *HTTP {
 	return &HTTP{store: store, games: games, jobs: manager, analysis: analysisJobs,
-		coach: coaching.Templates{}, backup: NewBackup(store, RecoveryDirectory(games.Path()))}
+		coach: coaching.Templates{}, backup: NewBackup(store, games, RecoveryDirectory(games.Path()))}
 }
 
 func (h *HTTP) Register(mux *http.ServeMux) {
@@ -64,18 +62,20 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 }
 
 // Handler coordinates restore with HTTP mutations across both sets of routes.
-func (h *HTTP) Handler(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func (h *HTTP) Handler(server *api.Server) http.Handler {
+	guarded := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			if r.Method == http.MethodPost && r.URL.Path == api.Prefix+"/restore" {
-				h.gate.Lock()
-				defer h.gate.Unlock()
-			} else {
-				h.gate.RLock()
-				defer h.gate.RUnlock()
+			// Match the route just as ServeMux does, including escaped paths.
+			_, pattern := server.Mux.Handler(r)
+			if pattern != "POST "+api.Prefix+"/restore" && pattern != "POST "+api.Prefix+"/restore/preview" {
+				h.backup.gate.RLock()
+				defer h.backup.gate.RUnlock()
 			}
 		}
-		next.ServeHTTP(w, r)
+		server.Mux.ServeHTTP(w, r)
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		server.ServeChecked(w, r, guarded)
 	})
 }
 

@@ -25,7 +25,10 @@ import (
 	"unsafe"
 )
 
-type connector struct{ path string }
+type connector struct {
+	path     string
+	readOnly bool
+}
 
 func (c connector) Connect(context.Context) (driver.Conn, error) { return c.Open(c.path) }
 func (c connector) Driver() driver.Driver                        { return c }
@@ -34,7 +37,11 @@ func (c connector) Open(path string) (driver.Conn, error) {
 	name := C.CString(path)
 	defer C.free(unsafe.Pointer(name))
 	var database *C.sqlite3
-	code := C.sqlite3_open_v2(name, &database, C.SQLITE_OPEN_READWRITE|C.SQLITE_OPEN_CREATE|C.SQLITE_OPEN_FULLMUTEX, nil)
+	flags := C.int(C.SQLITE_OPEN_READWRITE | C.SQLITE_OPEN_CREATE)
+	if c.readOnly {
+		flags = C.SQLITE_OPEN_READONLY
+	}
+	code := C.sqlite3_open_v2(name, &database, flags|C.SQLITE_OPEN_FULLMUTEX, nil)
 	conn := &connection{database: database}
 	if code != C.SQLITE_OK {
 		err := conn.failure(code)

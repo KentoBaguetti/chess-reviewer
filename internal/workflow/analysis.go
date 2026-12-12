@@ -109,7 +109,11 @@ func (a *AnalysisJobs) Run(ctx context.Context, job jobs.Job, reporter *jobs.Rep
 			Ply: moment.Ply, FEN: moment.Evidence.FEN, Side: moment.Evidence.Side, Evidence: evidence,
 		})
 	}
-	return a.store.SaveAnalysis(ctx, record.ID, analysisRevision(input), input.Color, graph, moments)
+	err = a.store.SaveAnalysis(ctx, record.ID, analysisRevision(input), input.Color, graph, moments)
+	if errors.Is(err, ErrConflict) {
+		return &jobs.Failure{Code: "game_changed", Message: "The player color changed. Start a new analysis."}
+	}
+	return err
 }
 
 type checkpoints struct{ store *Store }

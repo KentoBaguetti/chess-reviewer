@@ -87,9 +87,6 @@ func Rank(moments []Moment, games int) Profile {
 		}
 	}
 	for _, row := range byTheme {
-		if row.Games == 0 {
-			continue
-		}
 		// Smooth accuracy so one failed attempt cannot dominate the ranking.
 		row.score *= 1 + float64(row.Attempts-row.Correct)/float64(row.Attempts+4)
 		p.Rows = append(p.Rows, *row)

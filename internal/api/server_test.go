@@ -14,7 +14,7 @@ import (
 )
 
 func TestPGNReplayAfterRestart(t *testing.T) {
-	const pgn = "[White \"Demo White\"]\n[Black \"Demo Black\"]\n[Result \"0-1\"]\n\n1. f3 e5 2. g4 Qh4# 0-1"
+	const pgn = "[Date \"2026.01.05\"]\n[White \"Demo White\"]\n[Black \"Demo Black\"]\n[Result \"0-1\"]\n\n1. f3 e5 2. g4 Qh4# 0-1"
 	dir := t.TempDir()
 	server, close := openTestServer(t, dir)
 	call := func(method, path, body string, status int) *httptest.ResponseRecorder {
@@ -64,6 +64,18 @@ func TestPGNReplayAfterRestart(t *testing.T) {
 	decodeResponse(t, call(http.MethodGet, "/games?source=pgn&reviewStatus=unreviewed", "", 200), &listing)
 	if listing.Total != 1 || listing.Limit != 20 || len(listing.Items) != 1 || listing.Items[0].ID != id {
 		t.Fatalf("unexpected library: %+v", listing)
+	}
+	for query, want := range map[string]int{
+		"playerColor=black&result=win&from=2026-01-05&to=2026-01-05&reviewStatus=unreviewed": 1,
+		"playerColor=white": 0, "result=loss": 0, "result=draw": 0, "from=2026-01-06": 0, "to=2026-01-04": 0,
+	} {
+		decodeResponse(t, call("GET", "/games?"+query, "", 200), &listing)
+		if listing.Total != want || len(listing.Items) != want {
+			t.Errorf("%s: %+v", query, listing)
+		}
+	}
+	for _, q := range []string{"result=bad", "playerColor=x", "from=bad", "from=2026-01-02&to=2026-01-01"} {
+		call("GET", "/games?"+q, "", 400)
 	}
 	decodeResponse(t, call(http.MethodGet, "/games?source=chesscom", "", 200), &listing)
 	if listing.Items == nil || len(listing.Items) != 0 || listing.Total != 0 {

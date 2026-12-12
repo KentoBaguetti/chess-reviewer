@@ -8,33 +8,62 @@ import { useResource } from "../resources";
 import { ArchiveImport } from "./ArchiveImport";
 import { EmptyState, ErrorNotice, LoadState } from "./States";
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
 function gameDate(value: string | null) {
   const date = value && new Date(value);
   return date && Number.isFinite(date.getTime()) ? dateFormat.format(date) : "Date unavailable";
 }
 
+const emptyFilters = { reviewStatus: "", result: "", playerColor: "", from: "", to: "" };
+const choices = {
+  reviewStatus: { label: "Review", options: { unreviewed: "Unreviewed", in_progress: "In progress", complete: "Complete" } },
+  result: { label: "Result", options: { win: "Win", loss: "Loss", draw: "Draw", unknown: "Unknown" } },
+  playerColor: { label: "My color", options: { white: "White", black: "Black" } },
+};
+
 export function Games() {
   const [offset, setOffset] = useState(0);
-  const games = useResource((signal) => api.games(offset, signal), offset);
-  const hasGames = (games.value?.items.length ?? 0) > 0;
+  const [filters, setFilters] = useState(emptyFilters);
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
+  const invalid = Boolean(filters.to && filters.from > filters.to);
+  const games = useResource((signal) => api.games(offset, signal, invalid ? "" : query), offset + ":" + (invalid ? "" : query));
+  function update(next: Partial<typeof filters>) {
+    setFilters({ ...filters, ...next });
+    setOffset(0);
+  }
+  const hasGames = Boolean(query || games.value?.total);
 
   return (
     <>
       <div className="page-heading">
         <h1>Games</h1>
-        <p>Open a game to replay moves, analyze mistakes and save positions for practice.</p>
+        <p>Replay games and save mistakes for practice.</p>
       </div>
       <div className={`library ${hasGames ? "library-filled" : ""}`}>
         <section className="saved-games" aria-labelledby="saved-heading">
           <header className="section-heading">
             <h2 id="saved-heading">Game library</h2>
             {hasGames && <a className="import-shortcut" href="#import-games">Import games</a>}
-            {games.value && <span>{games.value.total} {games.value.total === 1 ? "game" : "games"}</span>}
+            {!invalid && games.value && <span aria-live="polite">{games.value.total} {games.value.total === 1 ? "game" : "games"}</span>}
           </header>
+          <div className="library-filters" role="group" aria-label="Filter games">
+            {(Object.keys(choices) as Array<keyof typeof choices>).map((key) =>
+              <label key={key}>{choices[key].label}
+                <select aria-label={choices[key].label} value={filters[key]} onChange={(event) => update({ [key]: event.target.value })}>
+                  <option value="">All</option>
+                  {Object.entries(choices[key].options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>)}
+            {(["from", "to"] as const).map((key) => <label key={key}>{key === "from" ? "From" : "To"} (UTC)
+              <input type="date" value={filters[key]} onChange={(event) => update({ [key]: event.target.value })} />
+            </label>)}
+            <button type="button" className="text-button" disabled={!query} onClick={() => update(emptyFilters)}>Clear filters</button>
+          </div>
+          {invalid ? <p role="alert">Choose an end date on or after the start date.</p> :
           <LoadState resource={games}>{({ items, total, limit }) =>
-            items.length === 0 ? <EmptyState title="No saved games"><p>Enter your Chess.com username or import a PGN to get started.</p></EmptyState>
+            items.length === 0 && query ? <EmptyState title="No matching games"><p>Change or clear your filters to see more games.</p></EmptyState>
+              : items.length === 0 ? <EmptyState title="No saved games"><p>Enter your Chess.com username or import a PGN to get started.</p></EmptyState>
               : <>
                 <ul className="game-list">{items.map((game) => <GameRow key={game.id} game={game} />)}</ul>
                 {(offset > 0 || total > limit) && <div className="pagination">
@@ -45,7 +74,7 @@ export function Games() {
                     onClick={() => setOffset(offset + limit)}>Next</button>
                 </div>}
               </>
-          }</LoadState>
+          }</LoadState>}
         </section>
         <div className="library-import" id="import-games">
           <ArchiveImport onImported={games.reload} />
@@ -65,7 +94,7 @@ function GameRow({ game }: { game: GameSummary }) {
       <span className="game-colors" aria-hidden="true"><i /><i /></span>
       <span className="game-row-title">
         <strong>{game.white || "White"} <span>vs.</span> {game.black || "Black"}</strong>
-        <small>{[gameDate(game.playedAt), game.timeClass, formatTimeControl(game.timeControl)].filter(Boolean).join(" · ")}</small>
+        <small>{[gameDate(game.playedAt), game.playerColor && (game.playerColor === "white" ? "White" : "Black"), choices.reviewStatus.options[game.reviewStatus], game.timeClass, formatTimeControl(game.timeControl)].filter(Boolean).join(" · ")}</small>
       </span>
       <span className="game-result">{game.result}</span>
       <span className="row-arrow" aria-hidden="true">›</span>

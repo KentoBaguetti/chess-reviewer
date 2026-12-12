@@ -47,7 +47,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 const id = encodeURIComponent;
 export const api = {
   status: (signal?: AbortSignal) => request<Status>("/status", { signal }),
-  games: (offset = 0, signal?: AbortSignal) => request<GamePage>(`/games?limit=20&offset=${offset}`, { signal }),
+  games: (offset = 0, signal?: AbortSignal, filters = "") => request<GamePage>(`/games?limit=20&offset=${offset}${filters ? "&" + filters : ""}`, { signal }),
   game: (gameId: string, signal?: AbortSignal) => request<Game>(`/games/${id(gameId)}`, { signal }),
   importPGN: (pgn: string, playerColor?: Color) =>
     request<{ gameId: string; existing: boolean }>("/imports/pgn", { method: "POST", data: { pgn, playerColor } }),

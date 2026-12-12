@@ -238,12 +238,23 @@ func (s *Server) listGames(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	source, review := query.Get("source"), query.Get("reviewStatus")
-	if (source != "" && source != "pgn" && source != "chesscom") ||
+	color, result := query.Get("playerColor"), query.Get("result")
+	from, to := query.Get("from"), query.Get("to")
+	for _, date := range []string{from, to} {
+		if _, err := time.Parse(time.DateOnly, date); date != "" && err != nil {
+			WriteError(w, 400, "invalid_filter", "Use dates in YYYY-MM-DD format.", false)
+			return
+		}
+	}
+	if (color != "" && color != "white" && color != "black") ||
+		(result != "" && result != "win" && result != "loss" && result != "draw" && result != "unknown") ||
+		(to != "" && from > to) ||
+		(source != "" && source != "pgn" && source != "chesscom") ||
 		(review != "" && review != "unreviewed" && review != "in_progress" && review != "complete") {
-		WriteError(w, http.StatusBadRequest, "invalid_filter", "Choose a supported source and review status.", false)
+		WriteError(w, http.StatusBadRequest, "invalid_filter", "Check the game filters and date range.", false)
 		return
 	}
-	items, total, err := s.store.ListGames(r.Context(), limit, offset, sqlite.GameFilter{Source: source, ReviewStatus: review})
+	items, total, err := s.store.ListGames(r.Context(), limit, offset, sqlite.GameFilter{Source: source, ReviewStatus: review, PlayerColor: color, Result: result, From: from, To: to})
 	if err != nil {
 		StoreError(w, err)
 		return

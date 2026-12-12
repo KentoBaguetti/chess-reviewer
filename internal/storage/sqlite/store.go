@@ -184,8 +184,9 @@ func (s *Store) GetGame(ctx context.Context, id string) (game.Game, error) {
 }
 
 type GameFilter struct {
-	Source       string
-	ReviewStatus string
+	PlayerColor, Result, From, To string
+	Source                        string
+	ReviewStatus                  string
 }
 
 func (s *Store) ListGames(ctx context.Context, limit, offset int, filter GameFilter) ([]game.Summary, int, error) {
@@ -195,15 +196,22 @@ func (s *Store) ListGames(ctx context.Context, limit, offset int, filter GameFil
 	}
 	defer tx.Rollback()
 	var total int
-	const where = ` FROM games WHERE (?1 IS NULL OR source = ?1) AND (?2 IS NULL OR review_status = ?2)`
-	source, review := nullString(filter.Source), nullString(filter.ReviewStatus)
-	if err := tx.QueryRowContext(ctx, "SELECT count(*)"+where, source, review).Scan(&total); err != nil {
+	const where = ` FROM games WHERE (?1 IS NULL OR source = ?1) AND (?2 IS NULL OR review_status = ?2)
+ AND (?3 IS NULL OR player_color = ?3)
+ AND (?4 IS NULL OR ?4 = CASE
+ WHEN result='1/2-1/2' THEN 'draw'
+ WHEN player_color IS NULL OR result NOT IN ('1-0','0-1') THEN 'unknown'
+ WHEN (player_color='white')=(result='1-0') THEN 'win' ELSE 'loss' END)
+ AND (?5 IS NULL OR COALESCE(substr(played_at,1,10),NULLIF(date_key,'')) >= ?5)
+ AND (?6 IS NULL OR COALESCE(substr(played_at,1,10),NULLIF(date_key,'')) <= ?6)`
+	args := []any{nullString(filter.Source), nullString(filter.ReviewStatus), nullString(filter.PlayerColor), nullString(filter.Result), nullString(filter.From), nullString(filter.To)}
+	if err := tx.QueryRowContext(ctx, "SELECT count(*)"+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id, white, black, result, player_color, played_at, time_class, rated, white_rating, black_rating, source, review_status, time_control`+where+`
-		ORDER BY COALESCE(played_at, NULLIF(date_key, ''), created_at) DESC, created_at DESC, id DESC LIMIT ?3 OFFSET ?4`,
-		source, review, limit, offset)
+		ORDER BY COALESCE(played_at, NULLIF(date_key, ''), created_at) DESC, created_at DESC, id DESC LIMIT ?7 OFFSET ?8`,
+		append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}

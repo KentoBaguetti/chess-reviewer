@@ -11,6 +11,7 @@ interface BoardProps {
   ply?: number;
   onMove?: (uci: string) => void;
   busy?: boolean;
+  focusOnMount?: boolean;
 }
 
 interface Promotion { from: Square; to: Square; color: Color; fen: string }
@@ -27,16 +28,24 @@ interface Drag {
   over?: Square;
 }
 
-export function Board({ fen, orientation, lastMove, ply, onMove, busy = false }: BoardProps) {
+export function Board({ fen, orientation, lastMove, ply, onMove, focusOnMount, busy = false }: BoardProps) {
   const position = useMemo(() => boardFromFen(fen), [fen]);
   const squares = useMemo(() => boardSquares(orientation), [orientation]);
-  const [focus, setFocus] = useState<Square>("e2");
+  const [focus, setFocus] = useState<Square>(orientation === "white" ? "e2" : "e7");
   const [selection, setSelection] = useState<{ fen: string; square: Square }>();
   const [promotion, setPromotion] = useState<Promotion>();
   const [drag, setDrag] = useState<{ from: Square; over?: Square }>();
   const grid = useRef<HTMLDivElement>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const squareButtons = useRef<Record<string, HTMLButtonElement | null>>({});
+  const initialFocus = useRef(focusOnMount);
+  useLayoutEffect(() => {
+    if (initialFocus.current && grid.current?.getClientRects().length) {
+      squareButtons.current[focus]?.focus({ preventScroll: true });
+      grid.current.scrollIntoView({ block: "nearest" });
+    }
+    initialFocus.current = false;
+  }, [focus]);
   const pointer = useRef<Drag>(undefined);
   const dropMove = useRef<string>(undefined);
   const skipClick = useRef(false);
@@ -235,8 +244,26 @@ export function Board({ fen, orientation, lastMove, ply, onMove, busy = false }:
 function PromotionDialog({ promotion, onChoose, onCancel }: {
   promotion: Promotion; onChoose: (type: PieceType) => void; onCancel: () => void;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    element.querySelector("button")?.focus();
+    return () => element.close();
+  }, []);
+  function handleKeys(event: KeyboardEvent<HTMLDialogElement>) {
+    event.stopPropagation();
+    if (event.key !== "Tab") return;
+    const buttons = event.currentTarget.querySelectorAll("button");
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    if (event.target === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  }
   return <div className="promotion-overlay">
-    <dialog open aria-label="Choose promotion" onKeyDown={(event) => { if (event.key === "Escape") onCancel(); }}>
+    <dialog ref={dialog} aria-label="Choose promotion" onCancel={onCancel} onKeyDown={handleKeys}>
       <strong>Promote pawn</strong>
       <div className="promotion-options">
         {(["q", "r", "b", "n"] as const).map((type) =>

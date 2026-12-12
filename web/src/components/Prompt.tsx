@@ -22,6 +22,7 @@ interface PromptSessionProps {
   mode: Attempt["mode"];
   dueOccurrenceId?: string;
   previousAttemptId?: string;
+  focusBoard?: boolean;
   onStale?: () => void;
   onFeedback?: (feedback: Feedback, mode: Attempt["mode"]) => void;
   children?: (feedback?: Feedback) => ReactNode;
@@ -34,7 +35,7 @@ interface GradeSnapshot {
   drill?: Drill;
 }
 
-export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId, onFeedback, onStale, children }: PromptSessionProps) {
+export function PromptSession({ prompt, focusBoard, mode, previousAttemptId, dueOccurrenceId, onFeedback, onStale, children }: PromptSessionProps) {
   const [attemptMode, setAttemptMode] = useState<Attempt["mode"]>(mode);
   const [feedback, setFeedback] = useState<Feedback>();
   const [pending, setPending] = useState(false);
@@ -207,7 +208,7 @@ export function PromptSession({ prompt, mode, previousAttemptId, dueOccurrenceId
         <strong>{drill.goal.kind === "mate" ? `Deliver mate in ${drill.goal.moves} moves` : `Play ${drill.goal.moves} strong moves`}</strong>
         {!feedback && <span>Move {Math.floor(drill.line.length / 2) + 1} of {drill.goal.moves}</span>}
       </div>}
-      <Board fen={playedPosition || basePosition} orientation={prompt.side}
+      <Board focusOnMount={focusBoard} fen={playedPosition || basePosition} orientation={prompt.side}
         lastMove={playedPosition ? playedMove : drill?.line.at(-1)?.uci} ply={positionPly}
         onMove={feedback ? undefined : (move) => play("move", move)} busy={locked} />
       {drill && drill.line.length > 0 && <p className="drill-line" aria-label="Moves played">
@@ -279,9 +280,10 @@ function FeedbackPanel({ feedback, prompt }: { feedback: Feedback; prompt: Promp
   }
   return <section className="feedback-panel" aria-label="Attempt feedback" role="region">
     <div className={`verdict verdict-${feedback.verdict}`} role="status">{verdict}</div>
-    {feedback.classification && <p className="diagnosis">
+    {feedback.classification && <p className={`diagnosis diagnosis-${feedback.classification.severity.toLowerCase()}`}>
       <strong>Original move · {feedback.classification.severity}{feedback.classification.miss && " · Miss"}</strong>
-      <span>{feedback.classification.themes.join(" · ") || "Unclassified"} · {Math.round(feedback.classification.loss * 100)} pp expected score lost</span>
+      <b>{feedback.classification.themes.join(" · ") || "Unclassified"}</b>
+      <span>Expected score loss · {Math.round(feedback.classification.loss * 1000) / 10} percentage points</span>
     </p>}
     <p>{feedback.explanation}</p>
     {feedback.nextDueDate && <p className="due-note">Next due <time dateTime={feedback.nextDueDate}>{formatDueDate(feedback.nextDueDate)}</time></p>}

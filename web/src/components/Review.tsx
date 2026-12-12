@@ -20,6 +20,7 @@ export function Review({ gameId }: { gameId: string }) {
 function ReviewSession({ review }: { review: ReviewData }) {
   const [state, setState] = useState(review);
   const [index, setIndex] = useState(Math.max(0, review.moments.findIndex((moment) => !moment.addressed)));
+  const [advanced, setAdvanced] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -49,7 +50,7 @@ function ReviewSession({ review }: { review: ReviewData }) {
   return <>
     <div className="review-toolbar">
       {state.moments.length > 0 && <label className="player-select">Position
-        <select value={index} disabled={pending} onChange={(event) => setIndex(Number(event.target.value))}>
+        <select value={index} disabled={pending} onChange={(event) => { setAdvanced(true); setIndex(Number(event.target.value)); }}>
           {state.moments.map((moment, position) =>
             <option value={position} key={moment.id}>{position + 1} of {state.moments.length}{moment.addressed ? " · Reviewed" : ""}</option>)}
         </select>
@@ -63,12 +64,13 @@ function ReviewSession({ review }: { review: ReviewData }) {
     </div>
     {error !== undefined && <ErrorNotice error={error} />}
     {!current && <EmptyState title="No positions to review"><p>Analysis found no decisions that met the review threshold.</p></EmptyState>}
-    {current && <ReviewPosition key={current.id} moment={current} onChange={updateMoment} pending={pending} onPending={setUpdating}
-      onNext={index + 1 < state.moments.length ? () => setIndex(index + 1) : undefined} />}
+    {current && <ReviewPosition focusBoard={advanced} key={current.id} moment={current} onChange={updateMoment} pending={pending} onPending={setUpdating}
+      onNext={index + 1 < state.moments.length ? () => { setAdvanced(true); setIndex(index + 1); } : undefined} />}
   </>;
 }
 
 interface ReviewPositionProps {
+  focusBoard: boolean;
   moment: Moment;
   onChange: (moment: MomentUpdate) => void;
   onNext?: () => void;
@@ -82,7 +84,7 @@ function ReviewPosition(props: ReviewPositionProps) {
   const [previous] = useState(moment.attemptId ?? undefined);
 
   return <LoadState resource={prompt}>{(value) =>
-    <PromptSession prompt={value} mode="review" previousAttemptId={previous} onFeedback={(feedback, mode) => {
+    <PromptSession focusBoard={props.focusBoard} prompt={value} mode="review" previousAttemptId={previous} onFeedback={(feedback, mode) => {
       if (mode === "review") onChange({ id: moment.id, addressed: true, attemptId: feedback.attemptId });
     }}>{(feedback) => <MomentActions {...props} revealed={Boolean(feedback)} suggestions={feedback?.classification?.themes} />}</PromptSession>
   }</LoadState>;

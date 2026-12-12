@@ -26,6 +26,19 @@ function Examples({ examples }: { examples: WeaknessExample[] }) {
             </li>)}</ul>;
 }
 
+function Trend({ row, profile }: { row: WeaknessProfile["rows"][number]; profile: WeaknessProfile }) {
+  if (!profile.previous || !profile.games) return <span className="muted">No baseline</span>;
+  const previous = row.previous / profile.previous;
+  const current = row.games / profile.games;
+  const change = Math.round(1000 * (current - previous)) / 10;
+  return <div className="trend">
+    <span className="trend-bars" aria-hidden="true">
+      <i style={{ width: previous * 100 + "%" }} /><i style={{ width: current * 100 + "%" }} />
+    </span>
+    <strong aria-label={change === 0 ? "Stable" : `${Math.abs(change)} percentage points ${change > 0 ? "higher" : "lower"}`}>{change === 0 ? "Stable" : `${change > 0 ? "↑" : "↓"} ${Math.abs(change)} pp`}</strong>
+  </div>;
+}
+
 function Weaknesses({ profile }: { profile: WeaknessProfile }) {
   const [sort, setSort] = useState("priority");
   const rows = [...profile.rows];
@@ -42,22 +55,33 @@ function Weaknesses({ profile }: { profile: WeaknessProfile }) {
           <option value="blunders">Most blunders</option>
         </select>
       </label>
-      <div className="table-scroll"><table className="report-table">
-        <thead><tr><th>Theme</th><th>Games</th><th>Previous</th><th>Misses</th><th>Blunders</th><th>First try</th></tr></thead>
-        <tbody>{rows.map((row) => <tr key={row.theme}>
-          <th scope="row"><details><summary>{row.theme}</summary>
-            <Examples examples={row.examples} />
-          </details></th>
-          <td>{row.games} / {profile.games}</td><td>{profile.previous ? `${row.previous} / ${profile.previous}` : "—"}</td>
-          <td>{row.misses}</td><td>{row.blunders}</td><td>{row.attempts ? `${row.correct} / ${row.attempts}` : "—"}</td>
-        </tr>)}</tbody>
-      </table></div>
-      <p className="muted">Training priority puts recurring themes first. Priority reflects recency, games affected, score lost and scheduled first tries. Expand a theme to replay its positions.</p>
+      <div className="theme-report">
+        {rows.map((row) => <article key={row.theme} className="theme-row">
+          <div className="theme-name">{row.examples.length ? <details>
+            <summary>{row.theme}</summary><Examples examples={row.examples} />
+          </details> : <strong>{row.theme}</strong>}</div>
+          <Trend row={row} profile={profile} />
+          <dl>
+            <div><dt>Previous</dt><dd>{profile.previous ? `${row.previous} / ${profile.previous}` : "—"}</dd></div>
+            <div><dt>Recent</dt><dd>{row.games} / {profile.games}</dd></div>
+            <div><dt>Misses</dt><dd>{row.misses}</dd></div>
+            <div><dt>Blunders</dt><dd>{row.blunders}</dd></div>
+            <div><dt>First try</dt><dd>{row.attempts ? `${row.correct} / ${row.attempts}` : "—"}</dd></div>
+          </dl>
+        </article>)}
+      </div>
+      <p className="muted">Bars compare the share of games affected. Previous is on top, recent below. A down arrow means a smaller share.</p>
+      <details className="ratings-data">
+        <summary>How to read your results</summary>
+        <p className="muted">Changes are in percentage points (pp). Expand a theme to replay its positions.</p>
+        <p className="muted">Training priority considers how recently and often a theme appeared, how much expected score you lost and your first attempts in scheduled reviews.</p>
+        <p className="muted">Each game contributes up to five turning points. A miss can also be a blunder. Saved themes override automatic labels.</p>
+      </details>
     </> : <p>No themes yet. Analyze games or label a turning point in review.</p>}
     {Boolean(profile.unclassified?.length) && <details className="ratings-data">
-      <summary>Unclassified positions</summary><Examples examples={profile.unclassified!} />
+      <summary>Unclassified positions ({profile.unknown})</summary><Examples examples={profile.unclassified!} />
     </details>}
-    <p className="muted">Up to five turning points per game · {profile.unknown} unclassified. A miss can also be a blunder. Saved themes override automatic labels.</p>
+    {!profile.unclassified?.length && profile.unknown > 0 && <p className="muted">{profile.unknown} unclassified</p>}
   </section>;
 }
 

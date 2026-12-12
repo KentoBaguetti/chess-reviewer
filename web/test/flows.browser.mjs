@@ -137,7 +137,7 @@ test("Learning groups opening lessons and practice and can replay a line from me
   await page.getByRole("combobox", { name: "Variation" }).selectOption("advance");
   await guide.getByRole("heading", { name: "Recall the next move" }).waitFor();
   await page.setViewportSize({ width: 360, height: 780 });
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await fits(page, "opening-lesson");
   await board.getByRole("button", { name: "e4, white pawn" }).waitFor();
   await page.getByRole("link", { name: "All openings" }).click();
   await page.getByRole("link", { name: /Queen’s Gambit/ }).click();
@@ -290,6 +290,7 @@ test("a personalized practice set plays blind and saves only on request", async 
   await page.getByRole("heading", { name: "Position unavailable" }).waitFor();
   await page.getByRole("button", { name: "Skip position" }).click();
   await page.getByText("Position 3 of 3").waitFor();
+  await page.locator(".board button:focus").waitFor();
   await page.getByRole("button", { name: "Reveal answer" }).waitFor();
   assert.equal(await feedback.count(), 0);
   await page.getByRole("button", { name: "Reveal answer" }).click();
@@ -303,6 +304,7 @@ test("a personalized practice set plays blind and saves only on request", async 
   await page.getByRole("heading", { name: "No exercises due" }).waitFor();
   await page.getByRole("link", { name: "River vs. Alder" }).waitFor();
   assert.equal(exercises.length, 1);
+  await page.getByText(/2 revealed · 0 assisted · 1 skipped/).waitFor();
 });
 
 test("game review holds its position while saving and allows a failed save to be retried", async (t) => {
@@ -499,6 +501,7 @@ test("replay can start a full rated continuation from the selected ply", async (
   await page.goto(origin + `/games/${game.id}?ply=1`);
   await page.getByRole("link", { name: "Play vs. Stockfish" }).click();
   await page.getByText("You 1500 · Stockfish 2100").waitFor();
+  await fits(page, "continuation");
   await page.getByRole("button", { name: "e5, black pawn" }).waitFor();
   await page.getByRole("button", { name: "Resign" }).click();
   await page.getByText("You resigned.").waitFor();
@@ -522,9 +525,11 @@ test("restore forwards identical backup bytes and the token from the preview", a
   });
   await page.goto(`${origin}/settings`);
   await page.locator('input[type="file"]').setInputFiles({
-    name: "backup.json", mimeType: "application/json", buffer: Buffer.from(backup),
+    name: "backup-" + "a".repeat(90) + ".json", mimeType: "application/json", buffer: Buffer.from(backup),
   });
   await page.getByRole("heading", { name: "Restore preview" }).waitFor();
+  await page.setViewportSize({ width: 320, height: 720 });
+  await fits(page, "restore-small");
   await page.getByRole("button", { name: "Restore backup" }).click();
   await page.getByText("Backup restored.").waitFor();
   assert.deepEqual(bodies, [backup, backup]);
@@ -539,8 +544,8 @@ test("weakness examples lead to blind daily practice and refresh after feedback"
     if (path === "/api/v1/practice/set") return reply({
       focus: null, focusGames: 0, items,
       daily: { completed: Number(completed), date: "2026-12-11", items: completed ? [] : items },
-      profile: { games: 1, previous: 0, unknown: 0, rows: [{
-        theme: "Knight fork", games: 1, previous: 0, misses: 1, blunders: 1, attempts: 0, correct: 0,
+      profile: { games: 4, previous: 2, unknown: 0, rows: [{
+        theme: "Knight fork", games: 1, previous: 1, misses: 1, blunders: 1, attempts: 0, correct: 0,
         examples: [{ gameId: "g1", ply: 4, severity: "Blunder", miss: true }],
       }] },
     });
@@ -553,16 +558,142 @@ test("weakness examples lead to blind daily practice and refresh after feedback"
     }
     return reply(fixtures.failed.error, 404);
   });
+  await page.setViewportSize({ width: 360, height: 760 });
   await page.goto(origin + "/progress");
+  await page.getByText("↓ 25 pp").waitFor();
+  await fits(page, "progress");
   await page.getByText("Knight fork", { exact: true }).click();
   assert.equal(await page.getByRole("link", { name: /Blunder/ }).getAttribute("href"), "/games/g1?ply=4");
   await page.getByRole("link", { name: "Daily practice" }).click();
+  await page.getByRole("button", { name: "Start daily plan" }).waitFor();
+  await fits(page, "daily");
   await page.getByRole("button", { name: "Start daily plan" }).click();
   await page.getByRole("heading", { name: "Today’s plan", level: 1 }).waitFor();
   await page.getByText("Position 1 of 1").waitFor();
   assert.equal(await page.getByText(/Knight fork/).first().isVisible(), false);
   await page.getByRole("button", { name: "Reveal answer" }).click();
   await page.getByText("Original move · Blunder · Miss").waitFor();
+  await fits(page, "feedback");
+  await page.setViewportSize({ width: 820, height: 900 });
+  await fits(page, "feedback-tablet");
   await page.getByRole("button", { name: "Finish practice set" }).click();
   await page.getByText("1 of 1 complete").waitFor();
+  await page.getByText(/0 incorrect · 1 revealed/).waitFor();
+  await fits(page, "session-summary");
+  await page.getByRole("button", { name: "Retry 1 position" }).click();
+  await page.getByRole("button", { name: "Reveal answer" }).waitFor();
+  assert.equal(await page.getByRole("region", { name: "Attempt feedback" }).count(), 0);
+});
+
+async function fits(page, name) {
+  if (process.env.CHESSLAB_SCREENSHOTS) {
+    await page.screenshot({ path: process.env.CHESSLAB_SCREENSHOTS + "/" + name + ".png", fullPage: true });
+  }
+  const issues = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const problems = [];
+    if (document.documentElement.scrollWidth > innerWidth) problems.push("page overflow");
+    const groups = [
+      ".header-inner", ".site-header nav", ".library", ".library-filters", ".game-row",
+      ".section-heading", ".action-row", ".review-toolbar", ".replay-layout", ".replay-controls",
+      ".prompt-session", ".variations", ".variation-controls", ".settings-layout", ".restore-preview dl",
+      ".theme-row", ".theme-row dl", ".pagination", ".promotion-options",
+    ];
+    for (const group of document.querySelectorAll(groups.join(","))) {
+      const bounds = group.getBoundingClientRect();
+      if (!bounds.width) continue;
+      const boxes = [];
+      for (const child of group.children) {
+        const rect = child.getBoundingClientRect();
+        if (!rect.width || !rect.height) continue;
+        const label = (group.className || group.tagName) + " > " + (child.className || child.tagName);
+        if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1) problems.push(label + " exceeds parent");
+        for (const other of boxes) {
+          if (Math.min(other.right, rect.right) - Math.max(other.left, rect.left) > 1 &&
+              Math.min(other.bottom, rect.bottom) - Math.max(other.top, rect.top) > 1) problems.push(label + " overlaps sibling");
+        }
+        boxes.push(rect);
+      }
+    }
+    for (const element of document.querySelectorAll(".settings-panel, .feedback-panel, .analysis-panel, .replay-side, .daily-plan, .session-summary, .game-row-title, .report-table")) {
+      if (element.clientWidth && element.scrollWidth > element.clientWidth + 1) problems.push(element.className + " overflow");
+    }
+    return problems;
+  });
+  assert.deepEqual(issues, [], name);
+}
+
+test("filters apply together and reset pagination across the library", async (t) => {
+  let query;
+  const page = await pageWithAPI(t, (path, request, reply) => {
+    if (path === "/api/v1/games") {
+      query = new URL(request.url()).searchParams;
+      return reply({ ...fixtures.emptyGames, total: 21, limit: 20, items: [{ ...game, reviewStatus: "complete" }] });
+    }
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByText("21–21 of 21").waitFor();
+  await page.getByLabel("My color").selectOption("white");
+  await page.getByLabel("Review", { exact: true }).selectOption("complete");
+  await page.getByLabel("Result", { exact: true }).selectOption("win");
+  await page.getByLabel("From (UTC)").fill("2026-01-05");
+  await page.getByLabel("To (UTC)").fill("2026-01-04");
+  await page.getByRole("alert").waitFor();
+  const updated = page.waitForResponse((res) => res.url().includes("to=2026-02-01"));
+  await page.getByLabel("To (UTC)").fill("2026-02-01");
+  await updated;
+  await page.getByText("1–20 of 21").waitFor();
+  assert.deepEqual(Object.fromEntries(query), { limit: "20", offset: "0", reviewStatus: "complete", result: "win",
+    playerColor: "white", from: "2026-01-05", to: "2026-02-01" });
+  await fits(page, "library");
+  await page.setViewportSize({ width: 320, height: 720 });
+  await fits(page, "library-small");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  assert.equal(await page.getByLabel("My color").inputValue(), "");
+});
+
+test("keyboard promotion keeps focus in the dialog and restores the board", async (t) => {
+  const page = await pageWithAPI(t, (path, _request, reply) => {
+    if (path === "/api/v1/games/browser-demo") return reply({ ...game, moves: [], initialFen: "7k/P7/8/8/8/8/8/4K3 w - - 0 1" });
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/games/browser-demo");
+  const from = page.locator('[data-square="a7"]');
+  await from.focus();
+  for (const key of ["Enter", "ArrowUp", "Enter"]) await page.keyboard.press(key);
+  await page.getByRole("dialog").waitFor();
+  await fits(page, "promotion");
+  await page.locator('dialog button[aria-label="queen"]:focus').waitFor();
+  for (let i = 0; i < 7; i++) {
+    await page.keyboard.press("Tab");
+    assert.ok(await page.evaluate(() => document.querySelector("dialog").contains(document.activeElement)));
+  }
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await page.locator('[data-square="a8"]:focus').waitFor();
+});
+
+
+test("library and replay with long names and the opening catalog fit across breakpoints", async (t) => {
+  const longGame = { ...game, white: "LongName".repeat(12), black: "AnotherPlayer".repeat(6) };
+  const page = await pageWithAPI(t, (path, _request, reply) => {
+    if (path === "/api/v1/games") return reply({ ...fixtures.emptyGames, total: 1, items: [longGame] });
+    if (path === "/api/v1/games/" + game.id) return reply(longGame);
+    if (path.startsWith("/api/v1/practice/") || path === "/api/v1/exercises") return reply({ items: [] });
+    return reply(fixtures.failed.error, 404);
+  });
+  for (const [path, ready, name] of [
+    ["/games", ".game-row", "games"],
+    ["/games/" + game.id, ".replay-controls", "replay"],
+    ["/learning/openings", ".opening-row", "openings"],
+  ]) {
+    await page.goto(origin + path);
+    await page.locator(ready).first().waitFor();
+    for (const width of [320, 390, 680, 681, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 850 });
+      await fits(page, name + "-" + width);
+    }
+  }
 });

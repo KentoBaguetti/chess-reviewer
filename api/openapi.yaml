@@ -121,6 +121,21 @@ paths:
           - unreviewed
           - in_progress
           - complete
+      - name: playerColor
+        in: query
+        schema: {type: string, enum: [white, black]}
+      - name: result
+        in: query
+        description: Outcome from the selected player's perspective.
+        schema: {type: string, enum: [win, loss, draw, unknown]}
+      - name: from
+        in: query
+        description: Inclusive UTC game date.
+        schema: {type: string, format: date}
+      - name: to
+        in: query
+        description: Inclusive UTC game date.
+        schema: {type: string, format: date}
       responses:
         '200':
           description: Success

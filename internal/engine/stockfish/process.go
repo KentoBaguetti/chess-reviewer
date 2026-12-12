@@ -22,6 +22,8 @@ type process struct {
 	in       io.WriteCloser
 	lines    <-chan string
 	stopScan context.CancelFunc
+	scanDone <-chan struct{}
+	output   io.ReadCloser
 	name     string
 	ratings  engine.RatingRange
 	elo      int
@@ -46,8 +48,12 @@ func startProcess(lifetime, ctx context.Context, path string) (*process, error) 
 
 	lines := make(chan string, 32)
 	scanCtx, stopScan := context.WithCancel(lifetime)
-	go scanLines(scanCtx, output, lines)
-	session := &process{cmd: cmd, in: input, lines: lines, stopScan: stopScan, name: "Stockfish"}
+	scanDone := make(chan struct{})
+	go func() {
+		defer close(scanDone)
+		scanLines(scanCtx, output, lines)
+	}()
+	session := &process{scanDone: scanDone, output: output, cmd: cmd, in: input, lines: lines, stopScan: stopScan, name: "Stockfish"}
 	if err := session.handshake(ctx); err != nil {
 		session.close()
 		return nil, fmt.Errorf("initialize Stockfish: %w", err)
@@ -149,6 +155,10 @@ func (session *process) close() {
 	session.stopScan()
 	_ = session.in.Close()
 	_ = session.cmd.Process.Kill()
+	// A descendant may still hold the write end. Unblock Scan before Wait
+	// closes the command pipes.
+	_ = session.output.Close()
+	<-session.scanDone
 	_ = session.cmd.Wait()
 }
 

@@ -34,6 +34,7 @@ func runTestUCI() {
 		switch {
 		case line == "uci":
 			fmt.Println("id name Test Stockfish")
+			fmt.Println("option name UCI_Elo type spin default 1500 min 1320 max 3190")
 			fmt.Println("uciok")
 		case line == "isready":
 			fmt.Println("readyok")
@@ -154,6 +155,14 @@ func TestCancellationDrainsBeforeTheNextSearch(t *testing.T) {
 		case <-ticker.C:
 		}
 	}
+	probe, stop := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer stop()
+	if name, err := worker.Probe(probe); err != nil || name != "Test Stockfish" {
+		t.Fatalf("busy probe: %q %v", name, err)
+	}
+	if ratings, err := worker.RatingRange(probe); err != nil || ratings.Min != 1320 || ratings.Max != 3190 {
+		t.Fatalf("busy ratings: %+v %v", ratings, err)
+	}
 	cancel()
 	if err := <-errs; !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled search error = %v", err)
@@ -209,5 +218,64 @@ func TestNativeStockfish(t *testing.T) {
 			!slices.Equal(result.Lines[0].Moves, []string{fixture.move}) {
 			t.Errorf("native restricted mate search = %+v", result)
 		}
+	}
+}
+
+func TestWorkerReplacesExitedProcess(t *testing.T) {
+	w := testWorker(t)
+	if _, err := w.Probe(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w.mu.Lock()
+	old := w.current
+	w.mu.Unlock()
+	if err := old.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-old.scanDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("reader did not stop")
+	}
+	if _, err := w.Probe(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w.mu.Lock()
+	next := w.current
+	w.mu.Unlock()
+	if next == old {
+		t.Fatal("stale process reused")
+	}
+	w.Close()
+	select {
+	case <-next.scanDone:
+	default:
+		t.Fatal("reader still active")
+	}
+	if _, err := w.Probe(t.Context()); !errors.Is(err, ErrClosed) {
+		t.Fatal(err)
+	}
+}
+
+func TestHandshakeAnswersQueuedProbesBeforeSearch(t *testing.T) {
+	w := &Worker{ctx: t.Context(), wakeup: make(chan struct{}, 1)}
+	search := &call{ctx: t.Context(), request: &engine.Request{Interactive: true}}
+	probe := &call{ctx: t.Context(), reply: make(chan response, 1)}
+	for _, c := range []*call{search, probe} {
+		if err := w.enqueue(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.publish(&process{name: "ready", scanDone: make(chan struct{})})
+	select {
+	case got := <-probe.reply:
+		if got.result.Name != "ready" {
+			t.Fatal(got)
+		}
+	default:
+		t.Fatal("probe still queued behind search")
+	}
+	if len(w.interactive) != 1 || w.interactive[0] != search {
+		t.Fatal("handshake dropped search")
 	}
 }

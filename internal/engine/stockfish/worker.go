@@ -32,6 +32,7 @@ type Worker struct {
 	wakeup chan struct{}
 
 	mu          sync.Mutex
+	current     *process // only immutable handshake fields and scanDone are shared
 	interactive []*call
 	background  []*call
 }
@@ -116,6 +117,14 @@ func (worker *Worker) enqueue(waiting *call) error {
 	if worker.ctx.Err() != nil {
 		return ErrClosed
 	}
+	if waiting.request == nil && worker.current != nil {
+		select {
+		case <-worker.current.scanDone:
+		default:
+			waiting.reply <- metadata(worker.current)
+			return nil
+		}
+	}
 	if len(worker.background)+len(worker.interactive) == maxQueue {
 		worker.background = discardCancelled(worker.background)
 		worker.interactive = discardCancelled(worker.interactive)
@@ -176,6 +185,7 @@ func (worker *Worker) run() {
 			process.close()
 		}
 		worker.mu.Lock()
+		worker.current = nil
 		worker.background = nil
 		worker.interactive = nil
 		worker.mu.Unlock()
@@ -196,13 +206,45 @@ func (worker *Worker) run() {
 			continue
 		}
 
+		if process != nil {
+			select {
+			case <-process.scanDone:
+				process.close()
+				process = nil
+			default:
+			}
+		}
 		result, healthy, err := worker.execute(&process, waiting)
 		if !healthy && process != nil {
+			worker.mu.Lock()
+			worker.current = nil
+			worker.mu.Unlock()
 			process.close()
 			process = nil
 		}
 		waiting.reply <- response{result: result, err: err}
 	}
+}
+
+func metadata(p *process) response {
+	return response{result: engine.Result{Name: p.name, RatingRange: p.ratings}}
+}
+
+// Probes submitted during the handshake must not wait for the first search.
+func (worker *Worker) publish(p *process) {
+	worker.mu.Lock()
+	defer worker.mu.Unlock()
+	worker.current = p
+	keep := worker.interactive[:0]
+	for _, waiting := range worker.interactive {
+		if waiting.request == nil {
+			waiting.reply <- metadata(p)
+		} else {
+			keep = append(keep, waiting)
+		}
+	}
+	clear(worker.interactive[len(keep):])
+	worker.interactive = keep
 }
 
 func (worker *Worker) execute(process **process, waiting *call) (engine.Result, bool, error) {
@@ -217,12 +259,10 @@ func (worker *Worker) execute(process **process, waiting *call) (engine.Result, 
 			return engine.Result{}, false, err
 		}
 		*process = started
+		worker.publish(started)
 	}
 	if waiting.request == nil {
-		if err := (*process).ready(ctx); err != nil {
-			return engine.Result{}, false, err
-		}
-		return engine.Result{Name: (*process).name, RatingRange: (*process).ratings}, true, nil
+		return metadata(*process).result, true, nil
 	}
 	return (*process).search(worker.ctx, ctx, *waiting.request)
 }

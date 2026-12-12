@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
+import { PieceIcon } from "./components/PieceIcon";
 import { Learning } from "./components/Learning";
 import { PlayPage, PlaySetupPage } from "./components/Play";
 import { Review } from "./components/Review";
@@ -13,10 +14,10 @@ import { useResource } from "./resources";
 import "./styles.css";
 
 const pages = [
-  { href: "/games", name: "Games" },
-  { href: "/learning", name: "Learning" },
-  { href: "/progress", name: "Progress" },
-  { href: "/settings", name: "Settings" },
+  { href: "/games", name: "Games", icon: "M3 3h18v18H3z M9 3v18 M15 3v18 M3 9h18 M3 15h18" },
+  { href: "/learning", name: "Learning", icon: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" },
+  { href: "/progress", name: "Progress", icon: "M3 3v18h18 M7 15l5-6 4 3 5-7" },
+  { href: "/settings", name: "Settings", icon: "M3 7h4m6 0h8 M3 17h8m6 0h4 M7 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M11 17a3 3 0 1 0 6 0 3 3 0 1 0-6 0" },
 ];
 
 function routeId(match: RegExpMatchArray | null) {
@@ -61,9 +62,12 @@ function App() {
     <a className="skip-link" href="#main">Skip to content</a>
     <header className="site-header">
       <div className="header-inner">
-        <Link className="brand" href="/games"><span className="mark" aria-hidden="true">♞</span>Chess Lab</Link>
-        <nav aria-label="Main navigation">{pages.map(({ href, name }) =>
-          <Link key={href} href={href} aria-current={href === `/${section}` ? "page" : undefined}>{name}</Link>)}</nav>
+        <Link className="brand" href="/games"><span className="mark"><PieceIcon type="n" color="white" /></span>Chess Lab</Link>
+        <nav aria-label="Main navigation">{pages.map(({ href, name, icon }) =>
+          <Link key={href} href={href} aria-current={href === `/${section}` ? "page" : undefined}>
+            <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" aria-hidden="true"><path d={icon} /></svg>
+            {name}
+          </Link>)}</nav>
         <div className="connection" title="Chess Lab service">
           <span className={`connection-dot ${status.value ? "online" : ""}`} aria-hidden="true" />
           {status.value?.version === "fixtures" ? "Fixture mode" : status.value ? "Local service" : status.loading ? "Connecting" : "Service offline"}

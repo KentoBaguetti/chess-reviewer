@@ -1,5 +1,5 @@
 import type {
-  Analysis, Attempt, Color, Drill, DrillStart, DrillStep, DueOccurrence, ErrorBody, Exercise, Feedback, Game,
+  OpeningProgress, OpeningUpdate, OpeningGame, Analysis, Attempt, Color, Drill, DrillStart, DrillStep, DueOccurrence, ErrorBody, Exercise, Feedback, Game,
   GamePage, Job, Moment, PlayGame, PlaySource, PlayTurn, PracticeSet, Prompt, RapidProgress, RestorePreview, Review, SavedExercise, Status,
 } from "./models";
 import { fixtureRequest } from "./fixtures";
@@ -46,6 +46,12 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 const id = encodeURIComponent;
 export const api = {
+  openingProgress: (signal?: AbortSignal) => request<OpeningProgress>("/openings/progress", { signal }),
+  recordOpening: (data: OpeningUpdate) => request<OpeningProgress>("/openings/progress", { method: "POST", data }),
+  openingGames: (signal?: AbortSignal) => request<{ items: OpeningGame[] }>("/openings/games", { signal }),
+  evaluateOpening: (fen: string, move: string, signal?: AbortSignal) =>
+    request<{ fen: string; san: string; loss: number }>("/openings/evaluate", { method: "POST", data: { fen, move }, signal }),
+  legalMoves: (fen: string, signal: AbortSignal) => request<string[]>(`/legal-moves?fen=${id(fen)}`, { signal }),
   status: (signal?: AbortSignal) => request<Status>("/status", { signal }),
   games: (offset = 0, signal?: AbortSignal, filters = "") => request<GamePage>(`/games?limit=20&offset=${offset}${filters ? "&" + filters : ""}`, { signal }),
   game: (gameId: string, signal?: AbortSignal) => request<Game>(`/games/${id(gameId)}`, { signal }),

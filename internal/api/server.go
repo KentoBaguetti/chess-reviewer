@@ -42,6 +42,9 @@ func New(store *sqlite.Store, manager *jobs.Manager, config Config) *Server {
 		Mux: http.NewServeMux(), store: store, jobs: manager, config: config,
 	}
 	server.Mux.HandleFunc("GET "+Prefix+"/status", server.status)
+	server.Mux.HandleFunc("GET "+Prefix+"/legal-moves", legalMoves)
+	server.Mux.HandleFunc("GET "+Prefix+"/openings/progress", server.openingProgress)
+	server.Mux.HandleFunc("POST "+Prefix+"/openings/progress", server.openingProgress)
 	server.Mux.HandleFunc("PATCH "+Prefix+"/settings", server.updateSettings)
 	server.Mux.HandleFunc("POST "+Prefix+"/imports/pgn", server.importPGN)
 	server.Mux.HandleFunc("GET "+Prefix+"/games", server.listGames)
@@ -54,6 +57,21 @@ func New(store *sqlite.Store, manager *jobs.Manager, config Config) *Server {
 		WriteError(w, http.StatusNotFound, "not_found", "This API route is unavailable.", false)
 	})
 	return server
+}
+
+// Return every legal move without evaluating or ranking candidates.
+func legalMoves(w http.ResponseWriter, r *http.Request) {
+	fen := r.URL.Query().Get("fen")
+	if len(fen) > 256 {
+		WriteError(w, http.StatusBadRequest, "invalid_fen", "Invalid board position.", false)
+		return
+	}
+	position, err := game.ParseFEN(fen)
+	if err != nil {
+		WriteError(w, http.StatusBadRequest, "invalid_fen", "Invalid board position.", false)
+		return
+	}
+	WriteJSON(w, http.StatusOK, position.LegalMoves())
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

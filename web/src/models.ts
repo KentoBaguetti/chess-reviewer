@@ -147,9 +147,10 @@ export type DrillStep = Omit<Attempt, "mode" | "action"> & {
   discardRetryId?: string;
 };
 
-export type PlaySource = { gameId: string; ply: number } | { promptId: string };
+export type PlaySource = { gameId: string; ply: number } | { promptId: string } | { fen: string; playerColor: Color };
 
 export interface PlayGame {
+  openingFen?: string;
   id: string;
   gameId: string;
   startPly: number;
@@ -167,7 +168,7 @@ export interface PlayGame {
 export interface PlayTurn {
   requestId: string;
   version: number;
-  action: "move" | "resign";
+  action: "move" | "resign" | "undo";
   move?: string;
 }
 
@@ -239,4 +240,22 @@ export interface RapidProgress {
 export interface RestorePreview {
   token: string;
   counts: Record<string, number>;
+}
+
+export type OpeningChoice = "primary" | "secondary" | "off";
+export type OpeningGrade = "correct" | "hint" | "miss";
+export type OpeningUpdate = { key: string } & ({ grade: OpeningGrade } | { choice: OpeningChoice });
+export interface OpeningProgress {
+  today: string;
+  cards: Record<string, { streak: number; due: string; last: string; misses: number }>;
+  choices: Record<string, OpeningChoice>;
+}
+export interface OpeningGame {
+  id: string;
+  white: string;
+  black: string;
+  playerColor: Color;
+  result: string;
+  playedAt: string | null;
+  moves: { uci: string; fen: string; expectedScore: number | null }[];
 }

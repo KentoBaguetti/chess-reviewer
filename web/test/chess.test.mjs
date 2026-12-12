@@ -45,3 +45,12 @@ test("move animation follows destinations and reverses both pieces when undoing 
   assert.deepEqual(pieceShifts("e1c1", position, true), [{ from: "c1", to: "e1" }, { from: "d1", to: "a1" }]);
   assert.deepEqual(pieceShifts("e2e4", boardFromFen(initialFen), true), [{ from: "e4", to: "e2" }]);
 });
+
+test("opening positions keep legal-move state for castling and en passant", () => {
+  const positions = variationPositions(initialFen, ["e2e4", "a7a6", "e4e5", "d7d5", "e5d6"]);
+  assert.equal(positions[4].split(" ").slice(1).join(" "), "w KQkq d6 0 3");
+  assert.equal(positions[5].split(" ").slice(1).join(" "), "b KQkq - 0 3");
+  const castle = variationPositions("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 8", ["e1g1", "a8a1"]);
+  assert.equal(castle[1], "r3k2r/8/8/8/8/8/8/R4RK1 b kq - 1 8");
+  assert.equal(castle[2].split(" ").slice(1).join(" "), "w k - 0 9");
+});

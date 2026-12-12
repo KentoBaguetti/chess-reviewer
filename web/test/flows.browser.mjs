@@ -32,6 +32,8 @@ async function pageWithAPI(t, handler) {
     const request = route.request();
     const { pathname } = new URL(request.url());
     const reply = (json, status = 200) => route.fulfill({ status, json });
+    if (pathname === "/api/v1/openings/games") return reply({ items: [] });
+    if (pathname === "/api/v1/openings/progress") return reply({ today: "2026-12-11", cards: {}, choices: {} });
     if (pathname === "/api/v1/status") return reply(fixtures.status);
     if (pathname === "/api/v1/jobs") return reply({ items: [] });
     if (pathname.startsWith("/api/v1/")) return handler(pathname, request, reply);
@@ -146,8 +148,34 @@ test("Learning groups opening lessons and practice and can replay a line from me
   assert.equal(await variation.inputValue(), "accepted");
   await variation.selectOption("declined");
   assert.equal(await variation.inputValue(), "declined");
+  await page.getByRole("button", { name: "Explore", exact: true }).click();
+  await page.getByRole("button", { name: "Next move" }).click();
+  await page.getByRole("button", { name: "Next move" }).click();
+  await page.getByRole("button", { name: "Practice from here" }).click();
+  await guide.getByRole("heading", { name: "Recall the next move" }).waitFor();
+  await page.getByRole("button", { name: "Random opponent" }).click();
+  assert.equal(await variation.count(), 0);
+  await page.getByRole("link", { name: /Play it out vs/ }).waitFor();
   await learning.getByRole("link", { name: "Practice" }).click();
   await page.getByRole("heading", { name: "No exercises due" }).waitFor();
+});
+
+test("daily openings hide legal hints and record assisted answers", async (t) => {
+  const page = await pageWithAPI(t, (path, _request, reply) => {
+    if (path === "/api/v1/practice/set") return reply({ items: [] });
+    if (path === "/api/v1/practice/due" || path === "/api/v1/exercises") return reply({ items: [] });
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/learning/openings");
+  await page.getByRole("button", { name: "Start training" }).click();
+  await page.getByRole("button", { name: "Show move" }).click();
+  const saved = page.waitForRequest((req) => req.url().endsWith("/openings/progress") && req.method() === "POST");
+  await page.getByRole("button", { name: "d2, white pawn" }).click();
+  assert.equal(await page.locator(".legal-move").count(), 0);
+  await page.getByRole("button", { name: "d4, empty" }).click();
+  assert.equal((await saved).postDataJSON().grade, "hint");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByText(/Position 2 of 12/).waitFor();
 });
 
 test("scheduled practice preserves its grade and reopens blind at the next occurrence", async (t) => {
@@ -158,6 +186,7 @@ test("scheduled practice preserves its grade and reopens blind at the next occur
   const grading = Promise.withResolvers();
   t.after(grading.resolve);
   const page = await pageWithAPI(t, async (path, request, reply) => {
+    if (path === "/api/v1/legal-moves") return reply(["e1e8"]);
     if (path === "/api/v1/practice/due") {
       if (solved && !nextDay) return reply({ items: [] });
       return reply({ items: [{ promptId: "p1", exerciseId: "e1", occurrenceId: nextDay ? "d3" : stale ? "d1" : "d2",
@@ -190,6 +219,9 @@ test("scheduled practice preserves its grade and reopens blind at the next occur
   assert.equal(await page.getByText(fixtures.feedback.explanation).count(), 0);
 
   await page.getByRole("button", { name: "e1, white rook" }).click();
+  assert.equal(await page.locator(".legal-move, .legal-capture").count(), 0);
+  await page.locator('[data-square="e4"]').click({ button: "right" });
+  await page.locator(".marked-square").waitFor();
   await page.getByRole("button", { name: "e8, empty" }).click();
   await page.getByText("Checking your move…").waitFor();
   await page.getByRole("button", { name: "Start practice set" }).click();
@@ -207,6 +239,7 @@ test("scheduled practice preserves its grade and reopens blind at the next occur
 
   await page.getByRole("button", { name: "Retry position" }).click();
   await page.getByRole("button", { name: "e1, white rook" }).click();
+  await page.locator('[data-square="e8"] .legal-move').waitFor();
   await page.getByRole("button", { name: "e8, empty" }).click();
   await feedback.getByText("Correct", { exact: true }).waitFor();
   assert.equal(attempts[2].mode, "retry");
@@ -598,6 +631,7 @@ async function fits(page, name) {
       ".section-heading", ".action-row", ".review-toolbar", ".replay-layout", ".replay-controls",
       ".prompt-session", ".variations", ".variation-controls", ".settings-layout", ".restore-preview dl",
       ".theme-row", ".theme-row dl", ".pagination", ".promotion-options",
+      ".opening-home", ".repertoire-row", ".opening-meter", ".book-footer", ".book-branches",
     ];
     for (const group of document.querySelectorAll(groups.join(","))) {
       const bounds = group.getBoundingClientRect();
@@ -687,7 +721,7 @@ test("library and replay with long names and the opening catalog fit across brea
   for (const [path, ready, name] of [
     ["/games", ".game-row", "games"],
     ["/games/" + game.id, ".replay-controls", "replay"],
-    ["/learning/openings", ".opening-row", "openings"],
+    ["/learning/openings", ".repertoire-row", "openings"],
   ]) {
     await page.goto(origin + path);
     await page.locator(ready).first().waitFor();
@@ -696,4 +730,53 @@ test("library and replay with long names and the opening catalog fit across brea
       await fits(page, name + "-" + width);
     }
   }
+});
+
+test("board hints, right-click marks and arrows stay tied to the position", async (t) => {
+  const fen = "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2";
+  const page = await pageWithAPI(t, (path, request, reply) => {
+    if (path === "/api/v1/games/browser-demo") return reply({ ...game, initialFen: fen, moves: [] });
+    if (path === "/api/v1/legal-moves") {
+      assert.equal(new URL(request.url()).searchParams.get("fen"), fen);
+      return reply(["e5e6", "e5d6"]);
+    }
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/games/browser-demo");
+  const square = (name) => page.locator(`[data-square="${name}"]`);
+  const center = async (name) => {
+    const box = await square(name).boundingBox();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  };
+  await square("e5").click();
+  await square("e6").locator(".legal-move").waitFor();
+  await square("d6").locator(".legal-capture").waitFor();
+  await square("e5").click();
+  await page.mouse.move(...await center("e5"));
+  await page.mouse.down();
+  await page.mouse.move(...await center("e6"), { steps: 4 });
+  await square("d6").locator(".legal-capture").waitFor();
+  await page.mouse.move(...await center("e5"));
+  await page.mouse.up();
+  const arrow = async () => {
+    await page.mouse.move(...await center("d6"));
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(...await center("a3"), { steps: 5 });
+    await page.mouse.up({ button: "right" });
+  };
+  await square("e4").click({ button: "right" });
+  await page.locator(".marked-square").waitFor();
+  await square("e4").click({ button: "right" });
+  assert.equal(await page.locator(".marked-square").count(), 0);
+  await arrow();
+  const path = page.locator(".board-marks path");
+  await path.waitFor();
+  await page.getByRole("button", { name: "Flip board" }).click();
+  await arrow();
+  assert.equal(await path.count(), 0);
+  await arrow();
+  await square("a3").click({ button: "right" });
+  await square("e5").click();
+  assert.equal(await page.locator(".marked-square, .board-marks").count(), 0);
+  await square("e6").locator(".legal-move").waitFor();
 });

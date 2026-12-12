@@ -173,7 +173,7 @@ func (a *Analyzer) Analyze(ctx context.Context, record game.Game, store Checkpoi
 		ply := candidate.ply
 		key.Kind, key.Ply = "verify", ply
 		checkpoint, err := cached(ctx, store, key, func() (Checkpoint, error) {
-			return a.verify(ctx, record.InitialFEN, moves[:ply], moves[ply], positions[ply], positions[ply+1], name)
+			return a.verify(ctx, record.InitialFEN, moves[:ply], moves[ply], positions[ply], positions[ply+1], name, false)
 		})
 		if err != nil {
 			return Result{}, fmt.Errorf("verify ply %d: %w", ply, err)
@@ -255,8 +255,8 @@ func (a *Analyzer) scan(ctx context.Context, initialFEN string, history []string
 	return Checkpoint{Score: lines[0].Score}, nil
 }
 
-func (a *Analyzer) verify(ctx context.Context, initialFEN string, history []string, played string, root, child position, name string) (Checkpoint, error) {
-	request := engine.Request{InitialFEN: initialFEN, Moves: history, Depth: a.profile.VerifyDepth, MultiPV: a.profile.MultiPV}
+func (a *Analyzer) verify(ctx context.Context, initialFEN string, history []string, played string, root, child position, name string, interactive bool) (Checkpoint, error) {
+	request := engine.Request{InitialFEN: initialFEN, Moves: history, Depth: a.profile.VerifyDepth, MultiPV: a.profile.MultiPV, Interactive: interactive}
 	result, err := a.search(ctx, name, request)
 	if err != nil {
 		return Checkpoint{}, err
@@ -266,6 +266,10 @@ func (a *Analyzer) verify(ctx context.Context, initialFEN string, history []stri
 		return Checkpoint{}, nil
 	}
 	checkpoint := Checkpoint{Better: lines}
+	if interactive && lines[0].Moves[0] == played {
+		checkpoint.Played = &lines[0]
+		return checkpoint, nil
+	}
 	if exact, terminal := terminalScore(child, root.board.Side()); terminal {
 		if exact.Mate != nil {
 			one := 1

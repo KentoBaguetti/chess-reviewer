@@ -208,7 +208,7 @@ export function PromptSession({ prompt, focusBoard, mode, previousAttemptId, due
         <strong>{drill.goal.kind === "mate" ? `Deliver mate in ${drill.goal.moves} moves` : `Play ${drill.goal.moves} strong moves`}</strong>
         {!feedback && <span>Move {Math.floor(drill.line.length / 2) + 1} of {drill.goal.moves}</span>}
       </div>}
-      <Board focusOnMount={focusBoard} fen={playedPosition || basePosition} orientation={prompt.side}
+      <Board showHints={attemptMode !== "scheduled"} focusOnMount={focusBoard} fen={playedPosition || basePosition} orientation={prompt.side}
         lastMove={playedPosition ? playedMove : drill?.line.at(-1)?.uci} ply={positionPly}
         onMove={feedback ? undefined : (move) => play("move", move)} busy={locked} />
       {drill && drill.line.length > 0 && <p className="drill-line" aria-label="Moves played">

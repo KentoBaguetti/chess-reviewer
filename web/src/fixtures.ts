@@ -33,7 +33,17 @@ export function fixtureRequest<T>(path: string, options: { method?: string; data
   const pathname = path.split("?")[0];
   let result: unknown;
 
-  if (pathname === "/status") {
+  if (pathname === "/openings/games") {
+    result = { items: [] };
+  } else if (pathname === "/openings/progress") {
+    const choices = JSON.parse(localStorage.getItem("chesslab.fixture.choices") ?? "{}");
+    const update = options.data as { key: string; choice?: string } | undefined;
+    if (update?.choice) {
+      choices[update.key] = update.choice;
+      localStorage.setItem("chesslab.fixture.choices", JSON.stringify(choices));
+    }
+    result = { today: new Date().toISOString().slice(0, 10), cards: {}, choices };
+  } else if (pathname === "/status") {
     result = status;
   } else if (pathname === "/games") {
     result = { items: [summary], total: 1, limit: 20, offset: 0 };

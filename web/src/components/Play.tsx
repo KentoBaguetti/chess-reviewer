@@ -9,6 +9,7 @@ import { Board } from "./Board";
 import { EmptyState, ErrorNotice, Loading, LoadState } from "./States";
 
 export function playHref(source: PlaySource) {
+  if ("fen" in source) return "/play?" + new URLSearchParams(source);
   return "/play?" + new URLSearchParams("promptId" in source
     ? { prompt: source.promptId } : { game: source.gameId, ply: String(source.ply) }).toString();
 }
@@ -16,6 +17,9 @@ export function playHref(source: PlaySource) {
 export function PlaySetupPage({ search }: { search: URLSearchParams }) {
   const promptId = search.get("prompt");
   const gameId = search.get("game");
+  const fen = search.get("fen");
+  const playerColor = search.get("playerColor");
+  if (fen && (playerColor === "white" || playerColor === "black")) return <PlaySetup source={{ fen, playerColor }} />;
   if (promptId) return <PlaySetup source={{ promptId }} />;
   if (gameId) return <PlaySetup source={{ gameId, ply: Number(search.get("ply") ?? "0") }} />;
   return <EmptyState title="Choose a position"><Link href="/games">Go to games</Link></EmptyState>;
@@ -45,8 +49,8 @@ function PlaySetup({ source }: { source: PlaySource }) {
           <button type="submit" className="primary">Start game</button>
         </div>
       </form> : game.error !== undefined && <ErrorNotice error={game.error} retry={game.reload} />}
-    <Link className="back-link" href={"gameId" in source ? sourceHref(source.gameId, source.ply) : "/practice"}>
-      {"gameId" in source ? "Back to replay" : "Back to practice"}
+    <Link className="back-link" href={"fen" in source ? "/learning/openings" : "gameId" in source ? sourceHref(source.gameId, source.ply) : "/practice"}>
+      {"fen" in source ? "Back to openings" : "gameId" in source ? "Back to replay" : "Back to practice"}
     </Link>
   </>;
 }
@@ -101,10 +105,12 @@ function Playing({ initial, reload }: { initial: PlayGame; reload: () => void })
   const stale = error instanceof ApiError && error.status === 409;
   const locked = Boolean(pending || failed || stale);
   const optimistic = pending?.move && variationPositions(game.fen, [pending.move])[1];
-  const source = sourceHref(game.gameId, game.startPly);
+  const source = game.openingFen ? "/learning/openings" : sourceHref(game.gameId, game.startPly);
+  const again = game.openingFen ? playHref({ fen: game.openingFen, playerColor: game.playerColor })
+    : playHref({ gameId: game.gameId, ply: game.startPly });
 
   return <>
-    <Link className="back-link" href={source}><span aria-hidden="true">‹</span> Source position</Link>
+    <Link className="back-link" href={source}><span aria-hidden="true">‹</span> {game.openingFen ? "Openings" : "Source position"}</Link>
     <header className="page-heading">
       <h1>Play vs. Stockfish</h1>
       <p>You {game.playerRating} · Stockfish {game.engineRating}</p>
@@ -127,7 +133,8 @@ function Playing({ initial, reload }: { initial: PlayGame; reload: () => void })
           <p role="status">{ended ? resultText(game) : pending ? "Stockfish is replying…" : "Your move"}</p>
           {game.line.length > 0 && <p className="drill-line" aria-label="Moves played">{game.line.map(({ san }) => san).join(" · ")}</p>}
           <div className="action-row prompt-controls">
-            {ended ? <Link className="secondary" href={playHref({ gameId: game.gameId, ply: game.startPly })}>Play again</Link> :
+            {!ended && game.line.length >= 2 && <button className="secondary" type="button" disabled={locked} onClick={() => play("undo")}>Undo last turn</button>}
+            {ended ? <Link className="secondary" href={again}>Play again</Link> :
               <button type="button" className="secondary" disabled={locked} onClick={() => play("resign")}>Resign</button>}
           </div>
         </div>

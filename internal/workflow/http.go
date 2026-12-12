@@ -52,6 +52,8 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+api.Prefix+"/exercises", h.exercises)
 	mux.HandleFunc("GET "+api.Prefix+"/practice/due", h.due)
 	mux.HandleFunc("GET "+api.Prefix+"/practice/set", h.practiceSet)
+	mux.HandleFunc("GET "+api.Prefix+"/openings/games", h.openingGames)
+	mux.HandleFunc("POST "+api.Prefix+"/openings/evaluate", h.evaluateOpening)
 	mux.HandleFunc("POST "+api.Prefix+"/play", h.startPlay)
 	mux.HandleFunc("GET "+api.Prefix+"/play/{id}", h.getPlay)
 	mux.HandleFunc("POST "+api.Prefix+"/play/{id}/turns", h.turnPlay)
@@ -95,6 +97,8 @@ func write(w http.ResponseWriter, value any, err error) {
 		api.WriteError(w, http.StatusConflict, "drill_unavailable", "This position has a one-move exercise.", false)
 	case errors.Is(err, ErrDrillAtStart):
 		api.WriteError(w, http.StatusBadRequest, "drill_at_start", "There are no moves to take back yet.", false)
+	case errors.Is(err, errOpeningFEN):
+		api.WriteError(w, http.StatusBadRequest, "invalid_fen", "Choose a valid opening position.", false)
 	case errors.Is(err, errPlayRating):
 		api.WriteError(w, http.StatusBadRequest, "player_rating_required", "Enter your rating to set Stockfish’s difficulty.", false)
 	case errors.Is(err, errPlayTerminal):

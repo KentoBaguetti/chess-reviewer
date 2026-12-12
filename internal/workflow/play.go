@@ -24,6 +24,22 @@ CREATE TABLE lab_play_games (
 );
 CREATE INDEX lab_play_source ON lab_play_games(game_id);`
 
+// Opening continuations have no imported game. Keep the foreign key and
+// cascading deletes intact for games that did start from a replay or prompt.
+const openingPlaySchema = `
+CREATE TABLE lab_play_games_v7 (
+	id TEXT PRIMARY KEY,
+	start_id TEXT NOT NULL UNIQUE,
+	game_id TEXT REFERENCES games(id) ON DELETE CASCADE,
+	start_request TEXT NOT NULL,
+	state TEXT NOT NULL,
+	last_request TEXT
+);
+INSERT INTO lab_play_games_v7 SELECT id,start_id,game_id,start_request,state,last_request FROM lab_play_games;
+DROP TABLE lab_play_games;
+ALTER TABLE lab_play_games_v7 RENAME TO lab_play_games;
+CREATE INDEX lab_play_source ON lab_play_games(game_id);`
+
 var (
 	errPlayRating   = errors.New("a player rating is required")
 	errPlayTerminal = errors.New("the starting position is already game over")
@@ -32,11 +48,13 @@ var (
 )
 
 type PlayStart struct {
-	RequestID string `json:"requestId"`
-	GameID    string `json:"gameId,omitempty"`
-	PromptID  string `json:"promptId,omitempty"`
-	Ply       int    `json:"ply,omitempty"`
-	Rating    int    `json:"rating,omitempty"`
+	RequestID   string `json:"requestId"`
+	GameID      string `json:"gameId,omitempty"`
+	PromptID    string `json:"promptId,omitempty"`
+	Ply         int    `json:"ply,omitempty"`
+	Rating      int    `json:"rating,omitempty"`
+	FEN         string `json:"fen,omitempty"`
+	PlayerColor string `json:"playerColor,omitempty"`
 }
 
 type PlayTurn struct {
@@ -49,6 +67,7 @@ type PlayTurn struct {
 type PlayView struct {
 	ID           string      `json:"id"`
 	GameID       string      `json:"gameId"`
+	OpeningFEN   string      `json:"openingFen,omitempty"`
 	StartPly     int         `json:"startPly"`
 	FEN          string      `json:"fen"`
 	PlayerColor  string      `json:"playerColor"`
@@ -138,6 +157,21 @@ func (record *playRecord) apply(history *playHistory, move string) error {
 	record.Line = append(record.Line, played)
 	record.FEN = played.FEN
 	record.Result, record.EndReason = history.result()
+	return nil
+}
+
+// An active continuation always rests on the player's turn. Keep any
+// initial engine reply when taking back the last player move and its reply.
+func (record *playRecord) undo() error {
+	if len(record.Line) < 2 {
+		return ErrConflict
+	}
+	record.Line = record.Line[:len(record.Line)-2]
+	history, err := replayContinuation(*record)
+	if err != nil {
+		return err
+	}
+	record.FEN = history.board.FEN()
 	return nil
 }
 
@@ -254,7 +288,7 @@ func (s *Store) savePlay(ctx context.Context, input PlayStart, record playRecord
 		return PlayView{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO lab_play_games(id,start_id,game_id,start_request,state)
-		VALUES(?,?,?,?,?)`, record.ID, input.RequestID, record.GameID, string(request), string(raw)); err != nil {
+		VALUES(?,?,NULLIF(?,''),?,?)`, record.ID, input.RequestID, record.GameID, string(request), string(raw)); err != nil {
 		return PlayView{}, err
 	}
 	return record.PlayView, tx.Commit()

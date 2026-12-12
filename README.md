@@ -56,6 +56,20 @@ After installing frontend dependencies with `npm ci --prefix web`, run `make tes
 
 See the [API contract](api/openapi.yaml) for endpoint and fixture definitions.
 
+## Board controls
+
+Click or drag a piece to see legal moves. Dots show open destinations and rings show captures. Scheduled practice hides these hints until you enter a retry. Replay and guided opening lessons show all legal moves. Opening recall, random opponents and daily opening reviews hide the markers.
+
+Right-click a square to mark it red or drag with the right button to draw an orange arrow. Repeat the same gesture to remove one mark. Left-click the board or press Escape to clear them all. Marks follow the board when you flip it and clear when the position changes.
+
+## Opening practice
+
+Open **Learning → Openings** and choose the London System, Queen’s Gambit, Caro-Kann or Sicilian. Start with **Learn** for explanations, then use **Recall** to play from memory. **Explore** lets you follow branches and practice from a specific position. **Random opponent** varies the replies across your enabled lines.
+
+**Start training** builds a daily set of up to 12 positions from scheduled reviews, your games and new lines. Choose a priority for each opening and uncheck any lines you want to skip. Progress is saved locally and included in backups.
+
+When you play outside a line, Stockfish evaluates the move. Choose **Play this move out** to test your idea in a game. See [Opening training](docs/opening-training.md) for the review schedule, mastery calculation and game selection.
+
 ## Automatic themes and daily practice
 
 After a move or reveal, feedback classifies the original game decision. Chess Lab compares the two stored Stockfish lines locally, including for previously analyzed games. Expected score is win probability plus half the draw probability. A drop of 15 percentage points marks a mistake and 30 marks a blunder. Smaller retained losses are inaccuracies. Allowing forced mate also counts as a blunder. Missing a forced mate or a detected material opportunity can count as a miss at any severity.

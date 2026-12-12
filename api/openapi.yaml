@@ -11,6 +11,24 @@ info:
 servers:
 - url: "/api/v1"
 paths:
+  "/legal-moves":
+    get:
+      summary: List legal UCI moves for a board position without engine analysis
+      parameters:
+      - in: query
+        name: fen
+        required: true
+        schema: { type: string, maxLength: 256 }
+      responses:
+        '200':
+          description: Legal moves for the side to move
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: string }
+        default:
+          "$ref": "#/components/responses/Error"
   "/status":
     get:
       summary: Read local service status
@@ -575,6 +593,94 @@ paths:
               schema: {"$ref": "#/components/schemas/PracticeSet"}
         default:
           "$ref": "#/components/responses/Error"
+  "/openings/progress":
+    get:
+      summary: Read repertoire settings and scheduled positions
+      responses:
+        '200': {"$ref": "#/components/responses/OpeningProfile"}
+        default: {"$ref": "#/components/responses/Error"}
+    post:
+      summary: Change a repertoire preference or grade one position
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [key]
+              oneOf:
+              - required: [grade]
+              - required: [choice]
+              properties:
+                key: {type: string, minLength: 1, maxLength: 256}
+                grade: {type: string, enum: [correct, hint, miss]}
+                choice: {type: string, enum: [primary, secondary, "off"]}
+      responses:
+        '200': {"$ref": "#/components/responses/OpeningProfile"}
+        default: {"$ref": "#/components/responses/Error"}
+  "/openings/games":
+    get:
+      summary: Recent standard games with known player side and optional player-relative scores
+      responses:
+        '200':
+          description: Up to 100 games with at most 24 half-moves each
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      required: [id, white, black, result, playerColor, playedAt, moves]
+                      properties:
+                        id: {type: string}
+                        white: {type: string}
+                        black: {type: string}
+                        result: {type: string}
+                        playerColor: {"$ref": "#/components/schemas/Color"}
+                        playedAt: {type: [string, "null"]}
+                        moves:
+                          type: array
+                          maxItems: 24
+                          items:
+                            type: object
+                            required: [uci, fen, expectedScore]
+                            properties:
+                              uci: {type: string}
+                              fen: {type: string}
+                              expectedScore: {type: [number, "null"], minimum: 0, maximum: 1}
+        default: {"$ref": "#/components/responses/Error"}
+  "/openings/evaluate":
+    post:
+      summary: Evaluate one candidate move with Stockfish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fen, move]
+              properties:
+                fen: {type: string}
+                move: {type: string, description: UCI move}
+      responses:
+        '200':
+          description: Position after the move and loss of expected score
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fen, san, loss]
+                properties:
+                  fen: {type: string}
+                  san: {type: string}
+                  loss: {type: number, minimum: 0, maximum: 1}
+        default: {"$ref": "#/components/responses/Error"}
   "/play":
     post:
       summary: Start a separate game against rated Stockfish from a source position
@@ -606,7 +712,7 @@ paths:
           "$ref": "#/components/responses/Error"
   "/play/{id}/turns":
     post:
-      summary: Play one legal move and receive the engine reply, or resign
+      summary: Play a turn, undo the last turn, or resign
       parameters:
       - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -1255,10 +1361,13 @@ components:
       oneOf:
       - required: [gameId]
       - required: [promptId]
+      - required: [fen, playerColor, rating]
       properties:
         requestId: {type: string, minLength: 1, maxLength: 128}
         gameId: {type: string}
         promptId: {type: string}
+        fen: {type: string}
+        playerColor: {"$ref": "#/components/schemas/Color"}
         ply: {type: integer, minimum: 0, description: Position when launching from a source game.}
         rating: {type: integer, minimum: 100, maximum: 5000, description: Player rating if the source has none.}
     PlayTurn:
@@ -1268,7 +1377,7 @@ components:
       properties:
         requestId: {type: string, minLength: 1, maxLength: 128}
         version: {type: integer, minimum: 0}
-        action: {type: string, enum: [move, resign]}
+        action: {type: string, enum: [move, resign, undo]}
         move: {type: string, pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"}
     PlayGame:
       type: object
@@ -1277,6 +1386,7 @@ components:
       properties:
         id: {type: string}
         gameId: {type: string}
+        openingFen: {type: string, description: Starting position for opening games with an empty gameId.}
         startPly: {type: integer, minimum: 0}
         fen: {type: string}
         playerColor: {"$ref": "#/components/schemas/Color"}
@@ -1680,6 +1790,28 @@ components:
       required:
       - counts
   responses:
+    OpeningProfile:
+      description: Opening review state in the practice timezone
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [today, cards, choices]
+            properties:
+              today: {type: string, format: date}
+              choices:
+                type: object
+                additionalProperties: {type: string, enum: [primary, secondary, "off"]}
+              cards:
+                type: object
+                additionalProperties:
+                  type: object
+                  required: [last, due, streak, misses]
+                  properties:
+                    last: {type: string, format: date}
+                    due: {type: string, format: date}
+                    streak: {type: integer}
+                    misses: {type: integer}
     Error:
       description: Structured error. Invalid input is 400, missing or mismatched resources
         are 404, stale state is 409, unavailable dependencies are 503.

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,5 +141,27 @@ func openTestServer(t *testing.T, dir string) (*Server, func()) {
 		if err := store.Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestLegalMoves(t *testing.T) {
+	server, close := openTestServer(t, t.TempDir())
+	defer close()
+	get := func(fen string, status int) []string {
+		res := request(t, server, "GET", "/legal-moves?fen="+url.QueryEscape(fen), "", "localhost", "", status)
+		var moves []string
+		if status == 200 {
+			decodeResponse(t, res, &moves)
+		}
+		return moves
+	}
+	get("bad", 400)
+	moves := get("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 200)
+	if len(moves) != 20 || !slices.Contains(moves, "e2e4") {
+		t.Fatal(moves)
+	}
+	moves = get("k3r3/8/8/8/8/8/4R3/4K3 w - - 0 1", 200)
+	if slices.Contains(moves, "e2d2") || !slices.Contains(moves, "e2e8") {
+		t.Fatal(moves)
 	}
 }

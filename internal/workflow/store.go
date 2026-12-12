@@ -38,7 +38,10 @@ func (s *Store) Migrate(ctx context.Context, apply func(context.Context, int, st
 	if err := apply(ctx, 5, drillUndoSchema); err != nil {
 		return err
 	}
-	return apply(ctx, 6, playSchema)
+	if err := apply(ctx, 6, playSchema); err != nil {
+		return err
+	}
+	return apply(ctx, 7, openingPlaySchema)
 }
 
 var workflowSchema = []string{

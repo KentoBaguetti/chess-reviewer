@@ -3,7 +3,6 @@ import type { Color } from "./models";
 export const initialFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 export const files = "abcdefgh";
 export const pieceNames = { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" } as const;
-export const glyphs = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" } as const;
 export type PieceType = keyof typeof pieceNames;
 export type Square = string;
 
@@ -63,7 +62,12 @@ export function pieceShifts(uci: string, startingPosition: ReadonlyMap<Square, P
 export function variationPositions(fen: string, moves: string[]): string[] {
   const positions = [fen];
   const board = boardFromFen(fen);
-  let turn = fen.split(" ")[1] === "b" ? "black" : "white";
+  const [, side, castling, , halfmove, fullmove] = fen.split(" ");
+  let turn = side === "b" ? "black" : "white";
+  const rights = new Set(castling === "-" ? "" : castling);
+  const rookRights: Record<string, string> = { a1: "Q", h1: "K", a8: "q", h8: "k" };
+  let half = Number(halfmove);
+  let full = Number(fullmove);
   for (const uci of moves) {
     const from = uci.slice(0, 2);
     const to = uci.slice(2, 4);
@@ -82,10 +86,19 @@ export function variationPositions(fen: string, moves: string[]): string[] {
       board.delete(rookFrom);
       board.set(rookTo, rook);
     }
+    if (piece.type === "k") {
+      for (const right of turn === "white" ? "KQ" : "kq") rights.delete(right);
+    }
+    rights.delete(rookRights[from]);
+    rights.delete(rookRights[to]);
+    const target = piece.type === "p" && Math.abs(Number(to[1]) - Number(from[1])) === 2
+      ? from[0] + (turn === "white" ? "3" : "6") : "-";
+    half = piece.type === "p" || board.has(to) ? 0 : half + 1;
+    if (turn === "black") full++;
     board.delete(from);
     board.set(to, { color: piece.color, type: promoted ?? piece.type });
     turn = opposite(turn);
-    positions.push(placement(board) + (turn === "white" ? " w " : " b ") + "- - 0 1");
+    positions.push([placement(board), turn[0], [...rights].join("") || "-", target, half, full].join(" "));
   }
   return positions;
 }

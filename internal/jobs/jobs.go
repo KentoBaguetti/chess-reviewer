@@ -44,58 +44,94 @@ type Job struct {
 
 type Runner func(context.Context, Job, *Reporter) error
 
-type Manager struct {
-	db      *sql.DB
-	runners map[string]Runner
-	wake    chan struct{}
+type execution struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	err    error // published by closing done
+}
 
-	mu          sync.Mutex
-	cancel      context.CancelFunc
-	paused      bool
-	activeID    string
-	activeAbort context.CancelFunc
-	activeDone  chan struct{}
-	done        chan struct{}
+type Manager struct {
+	db       *sql.DB
+	runners  map[string]Runner
+	wake     map[string]chan struct{}
+	recovery chan struct{}
+
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	paused bool
+	active map[string]*execution
+	done   chan struct{}
 }
 
 func NewManager(db *sql.DB) *Manager {
 	return &Manager{
-		db:      db,
-		runners: make(map[string]Runner),
-		wake:    make(chan struct{}, 1),
-		done:    make(chan struct{}),
+		db:       db,
+		runners:  make(map[string]Runner),
+		wake:     make(map[string]chan struct{}),
+		recovery: make(chan struct{}, 1),
+		active:   make(map[string]*execution),
+		done:     make(chan struct{}),
 	}
 }
 
 // Register sets up a runner before the service starts.
-func (m *Manager) Register(kind string, runner Runner) { m.runners[kind] = runner }
+func (m *Manager) Register(kind string, runner Runner) {
+	m.runners[kind] = runner
+	m.wake[kind] = make(chan struct{}, 1)
+}
 
 func (m *Manager) Start(parent context.Context) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.cancel != nil {
+		m.mu.Unlock()
 		return errors.New("job manager has already started")
-	}
-	if _, err := m.db.ExecContext(parent, `
-		UPDATE jobs SET state = 'queued', phase = 'queued' WHERE state = 'running'`); err != nil {
-		return err
 	}
 	ctx, cancel := context.WithCancel(parent)
 	m.cancel = cancel
-	go m.worker(ctx)
+	m.mu.Unlock()
+	if _, err := m.db.ExecContext(ctx, `
+		UPDATE jobs SET state = 'queued', phase = 'queued' WHERE state = 'running'`); err != nil {
+		cancel()
+		m.mu.Lock()
+		close(m.done)
+		m.done = make(chan struct{})
+		m.cancel = nil
+		m.mu.Unlock()
+		return err
+	}
+	var workers sync.WaitGroup
+	// Restored databases may contain kinds this build no longer runs.
+	// Keep one disjoint queue for them, even with no registered runners.
+	fallback := queuedJobs
+	var excluded []any
+	for kind := range m.runners {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			m.worker(ctx, m.wake[kind], queuedJobs+" AND kind = ?", kind)
+		}()
+		fallback += " AND kind <> ?"
+		excluded = append(excluded, kind)
+	}
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		m.worker(ctx, m.recovery, fallback, excluded...)
+	}()
+	go func() { workers.Wait(); close(m.done) }()
 	return nil
 }
 
 func (m *Manager) Close(ctx context.Context) error {
 	m.mu.Lock()
-	cancel := m.cancel
+	cancel, done := m.cancel, m.done
 	m.mu.Unlock()
 	if cancel == nil {
 		return nil
 	}
 	cancel()
 	select {
-	case <-m.done:
+	case <-done:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -111,17 +147,10 @@ func (m *Manager) Pause(ctx context.Context) (resume func(), err error) {
 		return nil, fmt.Errorf("%w: jobs are already paused", sqlite.ErrConflict)
 	}
 	m.paused = true
-	activeDone := m.activeDone
-	if m.activeAbort != nil {
-		_, err := m.db.ExecContext(ctx, `
-			UPDATE jobs SET state = 'queued', phase = 'queued', updated_at = ?
-			WHERE id = ? AND state = 'running'`, time.Now().UTC(), m.activeID)
-		if err != nil {
-			m.paused = false
-			m.mu.Unlock()
-			return nil, err
-		}
-		m.activeAbort()
+	running := make([]*execution, 0, len(m.active))
+	for _, active := range m.active {
+		running = append(running, active)
+		active.cancel()
 	}
 	m.mu.Unlock()
 	var once sync.Once
@@ -130,12 +159,16 @@ func (m *Manager) Pause(ctx context.Context) (resume func(), err error) {
 			m.mu.Lock()
 			m.paused = false
 			m.mu.Unlock()
-			m.signal()
+			m.Wake()
 		})
 	}
-	if activeDone != nil {
+	for _, active := range running {
 		select {
-		case <-activeDone:
+		case <-active.done:
+			if active.err != nil {
+				resume()
+				return nil, active.err
+			}
 		case <-ctx.Done():
 			resume()
 			return nil, ctx.Err()
@@ -143,6 +176,8 @@ func (m *Manager) Pause(ctx context.Context) (resume func(), err error) {
 	}
 	return resume, nil
 }
+
+const queuedJobs = "SELECT " + jobColumns + " FROM jobs WHERE state = 'queued'"
 
 const jobColumns = `id, kind, state, game_id, completed, total, phase,
 	error_json, counts_json, input_json, checkpoint_json`
@@ -243,39 +278,62 @@ func (m *Manager) Submit(ctx context.Context, kind, key string, gameID *string, 
 }
 
 func (m *Manager) Cancel(ctx context.Context, id string) (Job, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	_, err := m.db.ExecContext(ctx, `
-		UPDATE jobs SET state = 'cancelled', phase = 'cancelled', updated_at = ?
-		WHERE id = ? AND state IN ('queued', 'running')`, time.Now().UTC(), id)
+	// Capture the exact execution while the transaction excludes another
+	// claim of the same ID. A later resubmission must not be cancelled.
+	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Job{}, err
 	}
-	if m.activeID == id && m.activeAbort != nil {
-		m.activeAbort()
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `
+ UPDATE jobs SET state = 'cancelled', phase = 'cancelled', updated_at = ?
+ WHERE id = ? AND state IN ('queued', 'running')`, time.Now().UTC(), id)
+	if err != nil {
+		return Job{}, err
 	}
-	return m.Get(ctx, id)
+	m.mu.Lock()
+	active := m.active[id]
+	m.mu.Unlock()
+	job, err := scanJob(tx.QueryRowContext(ctx, "SELECT "+jobColumns+" FROM jobs WHERE id = ?", id))
+	if err != nil {
+		return Job{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Job{}, err
+	}
+	if active != nil {
+		active.cancel()
+	}
+	return job, nil
 }
 
 func (m *Manager) signal() {
-	select {
-	case m.wake <- struct{}{}:
-	default:
+	for _, wake := range m.wake {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
 	}
 }
 
 // Wake asks the service to check the queue again after a database restore.
-func (m *Manager) Wake() { m.signal() }
+func (m *Manager) Wake() {
+	m.signal()
+	select {
+	case m.recovery <- struct{}{}:
+	default:
+	}
+}
 
-func (m *Manager) worker(ctx context.Context) {
-	defer close(m.done)
+func (m *Manager) worker(ctx context.Context, wake <-chan struct{}, query string, args ...any) {
+	query += " ORDER BY created_at, id LIMIT 1"
 	for ctx.Err() == nil {
-		job, jobCtx, err := m.beginWork(ctx)
+		job, jobCtx, err := m.beginWork(ctx, query, args...)
 		switch {
 		case errors.Is(err, sqlite.ErrNotFound):
 			select {
 			case <-ctx.Done():
-			case <-m.wake:
+			case <-wake:
 			}
 		case err != nil:
 			if ctx.Err() != nil {
@@ -292,21 +350,16 @@ func (m *Manager) worker(ctx context.Context) {
 	}
 }
 
-// The same lock brackets claiming and cancellation so an explicitly cancelled
-// job cannot slip through the gap before its cancellation function exists.
-func (m *Manager) beginWork(ctx context.Context) (Job, context.Context, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.paused {
-		return Job{}, nil, sqlite.ErrNotFound
-	}
+// Publish the cancellation handle before committing the claim. Pause
+// either prevents publication or observes the handle and waits for cleanup.
+// Never wait for a database connection while holding the manager lock.
+func (m *Manager) beginWork(ctx context.Context, query string, args ...any) (Job, context.Context, error) {
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Job{}, nil, err
 	}
 	defer tx.Rollback()
-	job, err := scanJob(tx.QueryRowContext(ctx, `
-		SELECT `+jobColumns+` FROM jobs WHERE state = 'queued' ORDER BY created_at, id LIMIT 1`))
+	job, err := scanJob(tx.QueryRowContext(ctx, query, args...))
 	if err != nil {
 		return Job{}, nil, err
 	}
@@ -315,24 +368,35 @@ func (m *Manager) beginWork(ctx context.Context) (Job, context.Context, error) {
 	`, time.Now().UTC(), job.ID); err != nil {
 		return Job{}, nil, err
 	}
+	m.mu.Lock()
+	if m.paused {
+		m.mu.Unlock()
+		return Job{}, nil, sqlite.ErrNotFound
+	}
+	jobCtx, cancel := context.WithCancel(ctx)
+	m.active[job.ID] = &execution{cancel: cancel, done: make(chan struct{})}
+	m.mu.Unlock()
 	if err := tx.Commit(); err != nil {
+		m.release(job.ID, err)
 		return Job{}, nil, err
 	}
 	job.State, job.Phase = "running", "starting"
-	jobCtx, cancel := context.WithCancel(ctx)
-	m.activeID, m.activeAbort = job.ID, cancel
-	m.activeDone = make(chan struct{})
 	return job, jobCtx, nil
 }
 
+func (m *Manager) release(id string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	active := m.active[id]
+	delete(m.active, id)
+	active.cancel()
+	active.err = err
+	close(active.done)
+}
+
 func (m *Manager) run(serviceCtx, jobCtx context.Context, job Job) {
-	defer func() {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		m.activeAbort()
-		close(m.activeDone)
-		m.activeID, m.activeAbort, m.activeDone = "", nil, nil
-	}()
+	var finishErr error
+	defer func() { m.release(job.ID, finishErr) }()
 	run := m.runners[job.Kind]
 	var err error
 	if run == nil {
@@ -340,14 +404,18 @@ func (m *Manager) run(serviceCtx, jobCtx context.Context, job Job) {
 	} else {
 		err = run(jobCtx, job, &Reporter{db: m.db, id: job.ID})
 	}
-	if serviceCtx.Err() != nil || jobCtx.Err() != nil {
-		// Explicit cancellations are already stored. On shutdown the next
-		// service instance requeues this job with its existing checkpoint.
-		return
+	if serviceCtx.Err() != nil {
+		finishErr = serviceCtx.Err()
+		return // startup recovers running jobs
 	}
+	// Complete successful work even if a pause raced with the final write.
+	// An explicit cancellation already changed the state, so the conditional
+	// update below cannot overwrite it or a subsequent queued retry.
 	state := "completed"
 	var failureJSON *string
-	if err != nil {
+	if err != nil && jobCtx.Err() != nil {
+		state = "queued"
+	} else if err != nil {
 		state = "failed"
 		var failure *Failure
 		if !errors.As(err, &failure) {
@@ -358,11 +426,11 @@ func (m *Manager) run(serviceCtx, jobCtx context.Context, job Job) {
 		value := string(encoded)
 		failureJSON = &value
 	}
-	_, err = m.db.ExecContext(serviceCtx, `
+	_, finishErr = m.db.ExecContext(serviceCtx, `
 		UPDATE jobs SET state = ?, phase = ?, error_json = ?, updated_at = ?
 		WHERE id = ? AND state = 'running'`, state, state, failureJSON, time.Now().UTC(), job.ID)
-	if err != nil && serviceCtx.Err() == nil {
-		slog.Error("finish chess lab job", "job_id", job.ID, "error", err)
+	if finishErr != nil && serviceCtx.Err() == nil {
+		slog.Error("finish chess lab job", "job_id", job.ID, "error", finishErr)
 	}
 }
 

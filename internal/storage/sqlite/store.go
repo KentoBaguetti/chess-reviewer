@@ -38,6 +38,18 @@ func Open(ctx context.Context, directory string) (*Store, error) {
 	if err := file.Close(); err != nil {
 		return nil, err
 	}
+	return openStore(ctx, path)
+}
+
+// OpenMemory creates a private database with the production schema and constraints.
+func OpenMemory(ctx context.Context) (*Store, error) { return openStore(ctx, ":memory:") }
+
+// SnapshotReader opens an independent WAL reader. The caller must close it.
+func (s *Store) SnapshotReader() *sql.DB {
+	return sql.OpenDB(connector{path: s.path, readOnly: true})
+}
+
+func openStore(ctx context.Context, path string) (*Store, error) {
 	db := sql.OpenDB(connector{path: path})
 	// SQLite supports only one writer. A single pooled connection also makes
 	// consistent transactions straightforward and keeps per-connection settings.

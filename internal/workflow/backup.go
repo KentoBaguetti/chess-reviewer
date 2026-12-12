@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"chesslab/internal/storage/sqlite"
 )
 
 var ErrInvalidBackup = errors.New("invalid Chess Lab backup")
@@ -33,16 +35,23 @@ type RestorePreview struct {
 }
 
 type Backup struct {
-	store     *Store
-	directory string
-	mu        sync.Mutex
-	token     string
-	digest    [sha256.Size]byte
-	expires   time.Time
+	store      *Store
+	directory  string
+	games      *sqlite.Store
+	gate       sync.RWMutex
+	mu         sync.Mutex
+	previews   []previewToken
+	generation uint64
 }
 
-func NewBackup(store *Store, directory string) *Backup {
-	return &Backup{store: store, directory: directory}
+type previewToken struct {
+	token   string
+	digest  [sha256.Size]byte
+	expires time.Time
+}
+
+func NewBackup(store *Store, games *sqlite.Store, directory string) *Backup {
+	return &Backup{store: store, games: games, directory: directory}
 }
 
 type snapshotTable struct {
@@ -109,7 +118,9 @@ func readTable(ctx context.Context, tx *sql.Tx, table snapshotTable) ([][]any, e
 }
 
 func (b *Backup) Export(ctx context.Context) (Snapshot, error) {
-	tx, err := b.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	reader := b.games.SnapshotReader()
+	defer reader.Close()
+	tx, err := reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -261,37 +272,71 @@ func replaceSnapshot(ctx context.Context, tx *sql.Tx, snapshot Snapshot) error {
 
 func (b *Backup) Preview(ctx context.Context, raw []byte) (RestorePreview, error) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	generation := b.generation
+	b.mu.Unlock()
 	snapshot, err := decodeSnapshot(raw)
 	if err != nil {
 		return RestorePreview{}, err
 	}
-	tx, err := b.store.db.BeginTx(ctx, nil)
+	scratch, err := sqlite.OpenMemory(ctx)
+	if err != nil {
+		return RestorePreview{}, err
+	}
+	defer scratch.Close()
+	if err = b.store.Migrate(ctx, scratch.Migrate); err != nil {
+		return RestorePreview{}, err
+	}
+	tx, err := scratch.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return RestorePreview{}, err
 	}
 	defer tx.Rollback()
-	if err := replaceSnapshot(ctx, tx, snapshot); err != nil {
+	if err = replaceSnapshot(ctx, tx, snapshot); err != nil {
 		return RestorePreview{}, err
 	}
 	token, err := newID()
 	if err != nil {
 		return RestorePreview{}, err
 	}
-	b.token, b.digest = token, sha256.Sum256(raw)
-	b.expires = time.Now().Add(10 * time.Minute)
+	digest := sha256.Sum256(raw)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if generation != b.generation {
+		return RestorePreview{}, ErrConflict
+	}
+	// Allow previews in multiple tabs without retaining uploaded data.
+	if len(b.previews) == 16 {
+		b.previews = b.previews[1:]
+	}
+	b.previews = append(b.previews, previewToken{token, digest, time.Now().Add(10 * time.Minute)})
 	return RestorePreview{Token: token, Counts: counts(snapshot)}, nil
 }
 
-func (b *Backup) Restore(ctx context.Context, token string, raw []byte, pause func(context.Context) (func(), error)) (map[string]int, error) {
+func (b *Backup) valid(token string, digest [sha256.Size]byte) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if token == "" || token != b.token || sha256.Sum256(raw) != b.digest || time.Now().After(b.expires) {
+	for _, p := range b.previews {
+		if token == p.token && digest == p.digest && time.Now().Before(p.expires) {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *Backup) Restore(ctx context.Context, token string, raw []byte, pause func(context.Context) (func(), error)) (map[string]int, error) {
+	digest := sha256.Sum256(raw)
+	if !b.valid(token, digest) {
 		return nil, ErrConflict
 	}
 	snapshot, err := decodeSnapshot(raw)
 	if err != nil {
 		return nil, err
+	}
+	b.gate.Lock()
+	defer b.gate.Unlock()
+	// Another restore may have consumed the preview while we waited.
+	if !b.valid(token, digest) {
+		return nil, ErrConflict
 	}
 	resume, err := pause(ctx)
 	if err != nil {
@@ -316,7 +361,10 @@ func (b *Backup) Restore(ctx context.Context, token string, raw []byte, pause fu
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	b.token = ""
+	b.mu.Lock()
+	b.previews = nil
+	b.generation++
+	b.mu.Unlock()
 	return counts(snapshot), nil
 }
 

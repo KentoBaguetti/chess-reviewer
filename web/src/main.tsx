@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
-import { Practice } from "./components/Practice";
+import { Learning } from "./components/Learning";
 import { PlayPage, PlaySetupPage } from "./components/Play";
 import { Review } from "./components/Review";
 import { Games } from "./components/Games";
@@ -14,7 +14,7 @@ import "./styles.css";
 
 const pages = [
   { href: "/games", name: "Games" },
-  { href: "/practice", name: "Practice" },
+  { href: "/learning", name: "Learning" },
   { href: "/progress", name: "Progress" },
   { href: "/settings", name: "Settings" },
 ];
@@ -26,7 +26,7 @@ function App() {
   const reviewPath = path.match(/^\/games\/([^/]+)\/review$/);
   const gamePath = path.match(/^\/games\/([^/]+)$/);
   const playPath = path.match(/^\/play\/([^/]+)$/);
-  const section = path.split("/")[1] || "games";
+  const section = path === "/practice" ? "learning" : path.split("/")[1] || "games";
   let page;
   if (reviewPath) {
     page = <Review key={reviewPath[1]} gameId={decodeURIComponent(reviewPath[1])} />;
@@ -38,8 +38,8 @@ function App() {
     page = <PlaySetupPage key={query} search={new URLSearchParams(query)} />;
   } else if (path === "/" || path === "/games") {
     page = <Games />;
-  } else if (path === "/practice") {
-    page = <Practice />;
+  } else if (path === "/practice" || path === "/learning" || path === "/learning/openings") {
+    page = <Learning openingsQuery={path === "/learning/openings" ? query ?? "" : undefined} />;
   } else if (path === "/progress") {
     page = <Progress />;
   } else if (path === "/settings") {

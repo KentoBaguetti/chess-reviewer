@@ -424,6 +424,34 @@ button.square.grabbable:active { cursor: grabbing; }
 .score-canvas { display: block; width: 100%; height: 7rem; background: #e9eef2; cursor: pointer; }
 
 .review-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .9rem; margin-bottom: 1rem; border-bottom: 1px solid var(--line); padding-bottom: .9rem; }
+.learning-nav { display: flex; gap: 1.35rem; margin-bottom: 1.6rem; border-bottom: 1px solid var(--line); }
+.learning-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 650;
+  text-decoration: none;
+}
+.learning-nav a:hover, .learning-nav a[aria-current] { color: var(--ink); }
+.learning-nav a[aria-current] { border-color: var(--accent); }
+.opening-list { max-width: 54rem; }
+.opening-row > .muted { font-size: .85rem; white-space: nowrap; }
+.opening-toolbar { flex-wrap: wrap; }
+.opening-guide h2 { margin-bottom: .6rem; }
+.opening-instruction p { margin: .4rem 0 .65rem; }
+.opening-guide > .opening-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .75rem;
+  padding-top: .65rem;
+  margin: .85rem 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .88rem;
+  font-variant-numeric: tabular-nums;
+}
 .complete-mark { color: #245740; font-weight: 680; }
 .prompt-session { display: grid; grid-template-columns: minmax(19rem, 1fr) minmax(19rem, .9fr); align-items: start; gap: clamp(1.4rem, 4vw, 2.8rem); }
 .prompt-board > .section-heading { border: 0; padding-top: 0; }

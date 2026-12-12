@@ -83,6 +83,62 @@ test("PGN import opens replay, preserves the selected position on refresh and fl
   await page.getByRole("button", { name: "e5, black pawn" }).waitFor();
 });
 
+test("Learning groups opening lessons and practice and can replay a line from memory", async (t) => {
+  const page = await pageWithAPI(t, (path, _request, reply) => {
+    if (path === "/api/v1/practice/set") return reply({ focus: null, focusGames: 0, items: [] });
+    if (path === "/api/v1/practice/due" || path === "/api/v1/exercises") return reply({ items: [] });
+    return reply(fixtures.failed.error, 404);
+  });
+
+  await page.goto(`${origin}/practice`);
+  const learning = page.getByRole("navigation", { name: "Learning" });
+  assert.equal(await learning.getByRole("link", { name: "Practice" }).getAttribute("aria-current"), "page");
+  await learning.getByRole("link", { name: "Openings" }).click();
+  await page.getByRole("link", { name: /London System/ }).waitFor();
+  await page.getByRole("link", { name: /Sicilian Defence/ }).waitFor();
+  await page.getByRole("link", { name: /Caro-Kann Defence/ }).click();
+  const board = page.getByRole("group", { name: "Chessboard, black at bottom" });
+  const guide = page.getByRole("region", { name: "Opening guide" });
+  await board.getByRole("button", { name: "e4, white pawn" }).waitFor();
+  await guide.getByText("Prepare a pawn-supported challenge to White’s center.").waitFor();
+
+  await board.getByRole("button", { name: "d7, black pawn" }).click();
+  await board.getByRole("button", { name: "d5, empty" }).click();
+  await guide.getByText("That move is outside this line.", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "Show move" }).click();
+  await guide.getByText("c7 to c6", { exact: false }).waitFor();
+
+  const turns = [
+    ["c7, black pawn", "c6, empty", "d4, white pawn"],
+    ["d7, black pawn", "d5, empty", "c3, white knight"],
+    ["d5, black pawn", "e4, white pawn", "e4, white knight"],
+    ["c8, black bishop", "f5, empty", "g3, white knight"],
+    ["f5, black bishop", "g6, empty"],
+  ];
+  for (const [from, to, reply] of turns) {
+    await board.getByRole("button", { name: from }).click();
+    await board.getByRole("button", { name: to }).click();
+    if (reply) await board.getByRole("button", { name: reply }).waitFor();
+  }
+  await guide.getByRole("heading", { name: "Line complete" }).waitFor();
+  await page.getByRole("button", { name: "Practice from memory" }).click();
+  await guide.getByRole("heading", { name: "Recall the next move" }).waitFor();
+  assert.equal(await guide.getByText("Prepare a pawn-supported challenge to White’s center.").count(), 0);
+  await page.getByRole("button", { name: "Show hint" }).click();
+  await guide.getByText("Prepare a pawn-supported challenge to White’s center.").waitFor();
+  await page.getByRole("combobox", { name: "Variation" }).selectOption("advance");
+  await board.getByRole("button", { name: "e4, white pawn" }).waitFor();
+  await page.getByRole("link", { name: "All openings" }).click();
+  await page.getByRole("link", { name: /Queen’s Gambit/ }).click();
+  await page.getByRole("group", { name: "Chessboard, white at bottom" }).waitFor();
+  const variation = page.getByRole("combobox", { name: "Variation" });
+  assert.equal(await variation.inputValue(), "accepted");
+  await variation.selectOption("declined");
+  assert.equal(await variation.inputValue(), "declined");
+  await learning.getByRole("link", { name: "Practice" }).click();
+  await page.getByRole("heading", { name: "No exercises due" }).waitFor();
+});
+
 test("scheduled practice preserves its grade and reopens blind at the next occurrence", async (t) => {
   let stale = true;
   let solved = false;

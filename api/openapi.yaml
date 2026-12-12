@@ -551,7 +551,7 @@ paths:
   "/practice/set":
     get:
       summary: Build a practice set from recent analyzed games
-      description: Returns up to eight distinct positions from the most recent 20 analyzed games. A recurring theme is prioritized when supported by at least two games. Playing these positions uses retry mode.
+      description: Returns up to eight distinct positions from the most recent 20 analyzed games. A recurring theme is prioritized when supported by at least two games. Playing these positions uses retry mode. Includes the local daily plan and ranked themes for the current and previous 20 analyzed games.
       responses:
         '200':
           description: Personalized positions and their recurring theme, when available
@@ -1325,6 +1325,14 @@ components:
       type: object
       additionalProperties: false
       properties:
+        classification:
+          type: object
+          required: [severity, miss, loss, themes]
+          properties:
+            severity: {type: string, enum: [Inaccuracy, Mistake, Blunder]}
+            miss: {type: boolean}
+            loss: {type: number, minimum: 0, maximum: 1}
+            themes: {type: array, items: {type: string}}
         assisted: {type: boolean, description: The scheduled occurrence used an undo before grading.}
         attemptId:
           type: string
@@ -1440,6 +1448,15 @@ components:
             "$ref": "#/components/schemas/SavedExercise"
       required:
       - items
+    PracticeItems:
+      type: array
+      maxItems: 8
+      items:
+        type: object
+        required: [promptId, theme]
+        properties:
+          promptId: {type: string}
+          theme: {type: [string, 'null']}
     PracticeSet:
       type: object
       additionalProperties: false
@@ -1447,16 +1464,46 @@ components:
       properties:
         focus: {type: [string, 'null']}
         focusGames: {type: integer, minimum: 0}
-        items:
-          type: array
-          maxItems: 8
-          items:
-            type: object
-            additionalProperties: false
-            required: [promptId, theme]
-            properties:
-              promptId: {type: string}
-              theme: {type: [string, 'null']}
+        items: {$ref: '#/components/schemas/PracticeItems'}
+        daily:
+          type: object
+          required: [date, completed, items]
+          properties:
+            date: {type: string, format: date}
+            completed: {type: integer, minimum: 0, maximum: 8}
+            items: {$ref: '#/components/schemas/PracticeItems'}
+        profile:
+          type: object
+          required: [games, previous, unknown, rows]
+          properties:
+            games: {type: integer}
+            previous: {type: integer}
+            unknown: {type: integer}
+            unclassified: {$ref: '#/components/schemas/WeaknessExamples'}
+            rows:
+              type: array
+              items:
+                type: object
+                required: [theme, games, previous, misses, blunders, attempts, correct, examples]
+                properties:
+                  theme: {type: string}
+                  games: {type: integer}
+                  previous: {type: integer}
+                  misses: {type: integer}
+                  blunders: {type: integer}
+                  attempts: {type: integer}
+                  correct: {type: integer}
+                  examples: {$ref: '#/components/schemas/WeaknessExamples'}
+    WeaknessExamples:
+      type: array
+      items:
+        type: object
+        required: [gameId, ply, severity, miss]
+        properties:
+          gameId: {type: string}
+          ply: {type: integer}
+          severity: {type: string}
+          miss: {type: boolean}
     DuePrompt:
       type: object
       additionalProperties: false

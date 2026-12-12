@@ -57,6 +57,7 @@ test("PGN import opens replay, preserves the selected position on refresh and fl
     return reply(fixtures.failed.error, 404);
   });
 
+  await page.addInitScript(() => localStorage.setItem("chesslab.lastRefresh", "invalid"));
   await page.goto(origin);
   await page.getByText("No saved games").waitFor();
   await page.getByLabel("Game notation").fill(pgn);
@@ -126,7 +127,17 @@ test("Learning groups opening lessons and practice and can replay a line from me
   assert.equal(await guide.getByText("Prepare a pawn-supported challenge to White’s center.").count(), 0);
   await page.getByRole("button", { name: "Show hint" }).click();
   await guide.getByText("Prepare a pawn-supported challenge to White’s center.").waitFor();
+  await board.getByRole("button", { name: "c7, black pawn" }).click();
+  await board.getByRole("button", { name: "c6, empty" }).click();
+  await board.getByRole("button", { name: "d4, white pawn" }).waitFor();
+  await learning.getByRole("link", { name: "Practice" }).click();
+  await page.getByRole("heading", { name: "Practice", exact: true }).waitFor();
+  await learning.getByRole("link", { name: "Openings" }).click();
+  await board.getByRole("button", { name: "c6, black pawn" }).waitFor();
   await page.getByRole("combobox", { name: "Variation" }).selectOption("advance");
+  await guide.getByRole("heading", { name: "Recall the next move" }).waitFor();
+  await page.setViewportSize({ width: 360, height: 780 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await board.getByRole("button", { name: "e4, white pawn" }).waitFor();
   await page.getByRole("link", { name: "All openings" }).click();
   await page.getByRole("link", { name: /Queen’s Gambit/ }).click();
@@ -518,4 +529,40 @@ test("restore forwards identical backup bytes and the token from the preview", a
   await page.getByText("Backup restored.").waitFor();
   assert.deepEqual(bodies, [backup, backup]);
   assert.equal(token, "exact-package");
+});
+
+test("weakness examples lead to blind daily practice and refresh after feedback", async (t) => {
+  let completed = false;
+  const items = [{ promptId: "p1", theme: "Knight fork" }];
+  const page = await pageWithAPI(t, (path, request, reply) => {
+    if (path === "/api/v1/practice/due" || path === "/api/v1/exercises") return reply({ items: [] });
+    if (path === "/api/v1/practice/set") return reply({
+      focus: null, focusGames: 0, items,
+      daily: { completed: Number(completed), date: "2026-12-11", items: completed ? [] : items },
+      profile: { games: 1, previous: 0, unknown: 0, rows: [{
+        theme: "Knight fork", games: 1, previous: 0, misses: 1, blunders: 1, attempts: 0, correct: 0,
+        examples: [{ gameId: "g1", ply: 4, severity: "Blunder", miss: true }],
+      }] },
+    });
+    if (path === "/api/v1/prompts/p1") return reply({ ...fixtures.blind, id: "p1" });
+    if (path === "/api/v1/prompts/p1/attempts") {
+      assert.equal(request.postDataJSON().mode, "retry");
+      completed = true;
+      return reply({ ...fixtures.feedback, verdict: "revealed", nextDueDate: null, dueOccurrenceId: null,
+        classification: { severity: "Blunder", miss: true, loss: 0.4, themes: ["Knight fork"] } });
+    }
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/progress");
+  await page.getByText("Knight fork", { exact: true }).click();
+  assert.equal(await page.getByRole("link", { name: /Blunder/ }).getAttribute("href"), "/games/g1?ply=4");
+  await page.getByRole("link", { name: "Daily practice" }).click();
+  await page.getByRole("button", { name: "Start daily plan" }).click();
+  await page.getByRole("heading", { name: "Today’s plan", level: 1 }).waitFor();
+  await page.getByText("Position 1 of 1").waitFor();
+  assert.equal(await page.getByText(/Knight fork/).first().isVisible(), false);
+  await page.getByRole("button", { name: "Reveal answer" }).click();
+  await page.getByText("Original move · Blunder · Miss").waitFor();
+  await page.getByRole("button", { name: "Finish practice set" }).click();
+  await page.getByText("1 of 1 complete").waitFor();
 });

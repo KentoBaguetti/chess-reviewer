@@ -136,3 +136,38 @@ func TestPracticeSetDistinguishesOnlyLegalEnPassant(t *testing.T) {
 		t.Fatalf("practice positions = %v, want one pinned and two unpinned positions %v", got, want)
 	}
 }
+
+func TestDailyProfileUsesExistingEvidenceAndLocalDay(t *testing.T) {
+	now := time.Date(2026, 12, 11, 7, 59, 0, 0, time.UTC)
+	app := practiceAppWithEngine(t, t.TempDir(), func() time.Time { return now }, drillEngine{})
+	h := app.handler
+	decodeResponse[map[string]any](t, send(h, "PATCH", "/settings", []byte(`{"timezone":"Etc/GMT+8"}`), ""), 200)
+	id := drillPrompt(t, app, "Daily plan")
+	get := func() PracticeSet {
+		return decodeResponse[PracticeSet](t, send(h, "GET", "/practice/set", nil, ""), 200)
+	}
+	set := get()
+	if set.Profile.Games != 1 || len(set.Profile.Rows) != 1 || set.Profile.Rows[0].Misses != 1 || len(set.Daily.Items) != 1 || set.Daily.Date != "2026-12-10" {
+		t.Fatal(set)
+	}
+	feedback := decodeResponse[Feedback](t, send(h, "POST", "/prompts/"+id+"/attempts", drillJSON(t, Submission{RequestID: "daily", Mode: "retry", Action: "move", Move: "f1g2"}), ""), 200)
+	if feedback.Classification == nil || !feedback.Classification.Miss {
+		t.Fatal(feedback)
+	}
+	if set = get(); set.Daily.Completed != 1 || len(set.Daily.Items) != 0 || set.Profile.Rows[0].Attempts != 0 {
+		t.Fatal(set)
+	}
+	now = now.Add(2 * time.Minute)
+	if set = get(); set.Daily.Completed != 0 || len(set.Daily.Items) != 1 {
+		t.Fatal(set)
+	}
+	decodeResponse[ReviewMoment](t, send(h, "PATCH", "/moments/"+id, []byte(`{"theme":"King safety"}`), ""), 200)
+	if set = get(); len(set.Profile.Rows) != 1 || set.Profile.Rows[0].Theme != "King safety" {
+		t.Fatal(set)
+	}
+	decodeResponse[Exercise](t, send(h, "POST", "/exercises", drillJSON(t, map[string]string{"momentId": id}), ""), 200)
+	now = now.AddDate(0, 0, 1)
+	if set = get(); len(set.Daily.Items) != 0 || set.Daily.Completed != 0 {
+		t.Fatal(set)
+	}
+}

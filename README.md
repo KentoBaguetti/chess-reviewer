@@ -55,3 +55,13 @@ After installing frontend dependencies with `npm ci --prefix web`, run `make tes
 - With Stockfish installed, run `CHESSLAB_STOCKFISH=stockfish go test -race ./... -run '^TestNativeStockfish'` to check the native engine. Substitute the executable path if it is outside `PATH`.
 
 See the [API contract](api/openapi.yaml) for endpoint and fixture definitions.
+
+## Automatic themes and daily practice
+
+After a move or reveal, feedback classifies the original game decision. Chess Lab compares the two stored Stockfish lines locally, including for previously analyzed games. Expected score is win probability plus half the draw probability. A drop of 15 percentage points marks a mistake and 30 marks a blunder. Smaller retained losses are inaccuracies. Allowing forced mate also counts as a blunder. Missing a forced mate or a detected material opportunity can count as a miss at any severity.
+
+The tactical rules inspect up to six half-moves for captures, material loss, exchanges, forks, absolute pins, skewers, discovered attacks and back-rank mates. These are suggestions. Short lines can miss compensation or longer combinations. Confirm a suggested theme in review or save your own to override the automatic labels. The Rapid report still uses confirmed themes from completed reviews.
+
+**Progress → Weakness profile** compares the latest 20 analyzed games across time controls with the previous 20. Each game contributes up to five verified turning points. Skipped positions and those marked unhelpful are excluded. A game counts once per theme. Misses and blunders count positions and can overlap across themes. Themes present in at least two games rank first. Within each group, the score combines recency-weighted game counts, total expected score lost and a smoothed penalty for failed scheduled first tries.
+
+**Learning → Practice → Today’s plan** supplements due reviews with up to eight distinct positions. Four slots target the top theme, two target the second, and remaining slots use a mix. Older or unpracticed positions come first, then fewer scheduled attempts and larger losses. Due positions and positions already graded on schedule today stay separate. Extra attempts, including reveals, count toward matching daily positions without changing scheduled accuracy. Skips and ungraded attempts leave positions available. The plan uses the configured practice timezone and refreshes when reopened.

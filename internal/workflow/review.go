@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"chesslab/internal/analysis"
+	"chesslab/internal/classification"
 )
 
 type Review struct {
@@ -196,13 +197,20 @@ func readFeedback(raw string) (Feedback, error) {
 }
 
 func (s *Store) Feedback(ctx context.Context, promptID, attemptID, occurrenceID string) (Feedback, error) {
-	var raw, requestID string
-	err := s.db.QueryRowContext(ctx, `SELECT response,request_id FROM lab_attempts
-		WHERE id=? AND moment_id=? AND COALESCE(occurrence_id,'')=?`, attemptID, promptID, occurrenceID).Scan(&raw, &requestID)
+	var raw, requestID, evidence string
+	err := s.db.QueryRowContext(ctx, `SELECT response,request_id,(SELECT evidence FROM lab_moments WHERE id=moment_id) FROM lab_attempts
+		WHERE id=? AND moment_id=? AND COALESCE(occurrence_id,'')=?`, attemptID, promptID, occurrenceID).Scan(&raw, &requestID, &evidence)
 	if err != nil {
 		return Feedback{}, notFound(err)
 	}
 	feedback, err := readFeedback(raw)
+	if err == nil && feedback.Classification == nil {
+		var e analysis.Evidence
+		if json.Unmarshal([]byte(evidence), &e) == nil {
+			result := classification.Classify(e)
+			feedback.Classification = &result
+		}
+	}
 	if err != nil || feedback.Drill == nil || feedback.Drill.ID != "" {
 		return feedback, err
 	}

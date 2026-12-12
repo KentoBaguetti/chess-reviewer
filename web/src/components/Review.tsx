@@ -84,11 +84,11 @@ function ReviewPosition(props: ReviewPositionProps) {
   return <LoadState resource={prompt}>{(value) =>
     <PromptSession prompt={value} mode="review" previousAttemptId={previous} onFeedback={(feedback, mode) => {
       if (mode === "review") onChange({ id: moment.id, addressed: true, attemptId: feedback.attemptId });
-    }}>{(feedback) => <MomentActions {...props} revealed={Boolean(feedback)} />}</PromptSession>
+    }}>{(feedback) => <MomentActions {...props} revealed={Boolean(feedback)} suggestions={feedback?.classification?.themes} />}</PromptSession>
   }</LoadState>;
 }
 
-function MomentActions({ moment, revealed, onChange, onNext, pending, onPending }: ReviewPositionProps & { revealed: boolean }) {
+function MomentActions({ moment, revealed, suggestions, onChange, onNext, pending, onPending }: ReviewPositionProps & { revealed: boolean; suggestions?: string[] }) {
   const [theme, setTheme] = useState(moment.theme ?? "");
   const [reason, setReason] = useState(moment.skipReason ?? "");
   const [error, setError] = useState<unknown>();
@@ -122,6 +122,13 @@ function MomentActions({ moment, revealed, onChange, onNext, pending, onPending 
 
   return <div className="moment-actions">
     {revealed && <>
+      {Boolean(suggestions?.length) && <div className="action-row">
+        <span className="muted">Confirm a theme or enter your own</span>
+        {suggestions?.map((label) => <button key={label} type="button" className="secondary"
+          disabled={pending || moment.theme === label} onClick={() => { setTheme(label); void change({ theme: label }); }}>
+          {moment.theme === label ? "Confirmed" : "Confirm"} · {label}
+        </button>)}
+      </div>}
       <div className="action-row">
         <label className="player-select">Theme
           <input value={theme} placeholder="e.g. Hung material" maxLength={80}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"chesslab/internal/classification"
 	"chesslab/internal/training"
 )
 
@@ -112,20 +113,21 @@ type Submission struct {
 }
 
 type Feedback struct {
-	AttemptID       string       `json:"attemptId"`
-	DueOccurrenceID *string      `json:"dueOccurrenceId"`
-	Verdict         string       `json:"verdict"`
-	PlayedLine      []string     `json:"playedLine"`
-	PlayedSAN       []string     `json:"playedSAN,omitempty"`
-	ReplySource     string       `json:"replySource"`
-	BetterLine      []string     `json:"betterLine"`
-	BetterSAN       []string     `json:"betterSAN,omitempty"`
-	Explanation     string       `json:"explanation"`
-	NextDueDate     *string      `json:"nextDueDate"`
-	SourceGameID    string       `json:"sourceGameId"`
-	Ply             int          `json:"ply"`
-	Drill           *DrillResult `json:"drill,omitempty"`
-	Assisted        bool         `json:"assisted,omitempty"`
+	Classification  *classification.Result `json:"classification,omitempty"`
+	AttemptID       string                 `json:"attemptId"`
+	DueOccurrenceID *string                `json:"dueOccurrenceId"`
+	Verdict         string                 `json:"verdict"`
+	PlayedLine      []string               `json:"playedLine"`
+	PlayedSAN       []string               `json:"playedSAN,omitempty"`
+	ReplySource     string                 `json:"replySource"`
+	BetterLine      []string               `json:"betterLine"`
+	BetterSAN       []string               `json:"betterSAN,omitempty"`
+	Explanation     string                 `json:"explanation"`
+	NextDueDate     *string                `json:"nextDueDate"`
+	SourceGameID    string                 `json:"sourceGameId"`
+	Ply             int                    `json:"ply"`
+	Drill           *DrillResult           `json:"drill,omitempty"`
+	Assisted        bool                   `json:"assisted,omitempty"`
 }
 
 func (f Feedback) firstTryCorrect() bool {

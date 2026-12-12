@@ -12,6 +12,7 @@ function lessonHref(opening: Opening, line: OpeningLine) {
 }
 
 export function Openings({ search }: { search: URLSearchParams }) {
+  const [recall, setRecall] = useState(false);
   const opening = openings.find(({ id }) => id === search.get("opening"));
   if (!opening) return <>
     <div className="page-heading"><h1>Openings</h1><p>Learn the plan, then play the line from memory.</p></div>
@@ -31,14 +32,15 @@ export function Openings({ search }: { search: URLSearchParams }) {
   return <>
     <Link href={libraryPath} className="back-link"><span aria-hidden="true">‹</span> All openings</Link>
     <div className="page-heading"><h1>{opening.name}</h1><p>{opening.description}</p></div>
-    <OpeningTrainer key={`${opening.id}/${line.id}`} opening={opening} line={line} />
+    <OpeningTrainer key={`${opening.id}/${line.id}`} opening={opening} line={line} recall={recall} setRecall={setRecall} />
   </>;
 }
 
-function OpeningTrainer({ opening, line }: { opening: Opening; line: OpeningLine }) {
+function OpeningTrainer({ opening, line, recall, setRecall }: {
+  opening: Opening; line: OpeningLine; recall: boolean; setRecall: (value: boolean) => void;
+}) {
   const firstPly = opening.color === "white" ? 0 : 1;
   const [ply, setPly] = useState(firstPly);
-  const [recall, setRecall] = useState(false);
   const [help, setHelp] = useState<"hint" | "move">();
   const [offLine, setOffLine] = useState(false);
   const positions = variationPositions(initialFen, line.moves.map(([uci]) => uci));
@@ -87,12 +89,10 @@ function OpeningTrainer({ opening, line }: { opening: Opening; line: OpeningLine
       </label>
       <div className="action-row" role="group" aria-label="Lesson mode">
         <button className="secondary toggle" type="button" aria-pressed={!recall} onClick={() => {
-          setRecall(false);
-          resetAssistance();
+          if (recall) { setRecall(false); resetAssistance(); }
         }}>Learn</button>
         <button className="secondary toggle" type="button" aria-pressed={recall} onClick={() => {
-          setRecall(true);
-          resetAssistance();
+          if (!recall) { setRecall(true); resetAssistance(); }
         }}>Recall</button>
       </div>
     </div>
@@ -103,9 +103,6 @@ function OpeningTrainer({ opening, line }: { opening: Opening; line: OpeningLine
         </header>
         <Board fen={positions[ply]} orientation={opening.color} ply={ply} lastMove={line.moves[ply - 1]?.[0]}
           onMove={finished ? undefined : play} busy={replying} />
-        <div className="action-row prompt-controls">
-          <button className="secondary" type="button" onClick={restart}>Restart line</button>
-        </div>
       </div>
       <section className="feedback-panel opening-guide" aria-label="Opening guide">
         <h2>{finished ? "Line complete" : recall ? "Recall the next move" : "Find the next move"}</h2>
@@ -113,17 +110,20 @@ function OpeningTrainer({ opening, line }: { opening: Opening; line: OpeningLine
           {finished ? <p>{line.plan}</p> : replying ? <p>Playing the reply…</p> : <>
             {(!recall || help) && <p>{line.hints[turn]}</p>}
             {help === "move" && nextUci && <p><strong>{nextSAN}</strong> · {nextUci.slice(0, 2)} to {nextUci.slice(2, 4)}</p>}
-            {offLine && <p>That move is outside this line. Try again or show the move.</p>}
+            {offLine && <p>That move is outside this line. Try again.</p>}
           </>}
         </div>
-        {!finished && <div className="action-row">
-          {recall && !help && <button className="secondary" type="button" disabled={replying} onClick={() => setHelp("hint")}>Show hint</button>}
-          <button className="secondary" type="button" disabled={replying || help === "move"} onClick={() => setHelp("move")}>Show move</button>
-        </div>}
-        {finished && !recall && <button className="primary" type="button" onClick={() => {
-          setRecall(true);
-          restart();
-        }}>Practice from memory</button>}
+        <div className="action-row">
+          {!finished && <>
+            {recall && !help && <button className="secondary" type="button" disabled={replying} onClick={() => setHelp("hint")}>Show hint</button>}
+            <button className="secondary" type="button" disabled={replying || help === "move"} onClick={() => setHelp("move")}>Show move</button>
+          </>}
+          {finished && <button className="primary" type="button" onClick={() => {
+            setRecall(true);
+            restart();
+          }}>{recall ? "Try again" : "Practice from memory"}</button>}
+          {(!finished || !recall) && <button className="text-button" type="button" onClick={restart}>Restart line</button>}
+        </div>
         {played.length > 0 && <p className="opening-moves" aria-label="Moves played">
           {played.map(({ number, white, black }) => <span key={number}>{number}. {white}{black ? ` ${black}` : ""}</span>)}
         </p>}

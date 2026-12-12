@@ -110,6 +110,7 @@ export interface Attempt {
 }
 
 export interface Feedback {
+  classification?: { severity: string; miss: boolean; loss: number; themes: string[] };
   attemptId: string;
   dueOccurrenceId: string | null;
   verdict: "correct" | "incorrect" | "revealed" | "ungraded";
@@ -188,7 +189,23 @@ export interface PracticeSetItem {
   theme: string | null;
 }
 
+export interface WeaknessExample { gameId: string; ply: number; severity: string; miss: boolean }
+
+export interface WeaknessProfile {
+  unclassified?: WeaknessExample[];
+  games: number;
+  previous: number;
+  unknown: number;
+  rows: {
+    theme: string; games: number; previous: number; misses: number; blunders: number;
+    attempts: number; correct: number;
+    examples: WeaknessExample[];
+  }[];
+}
+
 export interface PracticeSet {
+  profile?: WeaknessProfile;
+  daily?: { date: string; completed: number; items: PracticeSetItem[] };
   focus: string | null;
   focusGames: number;
   items: PracticeSetItem[];

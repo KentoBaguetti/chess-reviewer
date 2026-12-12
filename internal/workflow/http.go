@@ -16,6 +16,7 @@ import (
 
 	"chesslab/internal/analysis"
 	"chesslab/internal/api"
+	"chesslab/internal/classification"
 	"chesslab/internal/coaching"
 	"chesslab/internal/jobs"
 	"chesslab/internal/storage/sqlite"
@@ -275,8 +276,9 @@ func (h *HTTP) submit(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTP) explain(evidence analysis.Evidence, verdict string) Feedback {
 	explanation := h.coach.Explain(evidence)
+	result := classification.Classify(evidence)
 	return Feedback{
-		Verdict: verdict, PlayedLine: explanation.PlayedLine, PlayedSAN: explanation.PlayedSAN,
+		Classification: &result, Verdict: verdict, PlayedLine: explanation.PlayedLine, PlayedSAN: explanation.PlayedSAN,
 		ReplySource: explanation.ReplySource, BetterLine: explanation.BetterLine, BetterSAN: explanation.BetterSAN,
 		Explanation: explanation.Explanation,
 	}
@@ -410,7 +412,12 @@ func (h *HTTP) due(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HTTP) practiceSet(w http.ResponseWriter, r *http.Request) {
-	value, err := h.store.PracticeSet(r.Context())
+	zone, err := h.zone(r.Context())
+	if err != nil {
+		write(w, nil, err)
+		return
+	}
+	value, err := h.store.PracticeSet(r.Context(), zone)
 	write(w, value, err)
 }
 

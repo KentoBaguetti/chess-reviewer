@@ -180,3 +180,9 @@ func lossBetween(best, played engine.Score) (float64, bool) {
 	loss := max(0, *primary-*original)
 	return loss, mateOutcome(best) > mateOutcome(played)
 }
+
+// ExpectedLoss returns the player's drop in expected score, with draws worth half.
+func (e Evidence) ExpectedLoss() float64 {
+	loss, _ := lossBetween(e.Better.Score, e.Played.Score)
+	return loss
+}

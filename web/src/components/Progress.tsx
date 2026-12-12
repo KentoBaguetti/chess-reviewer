@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { RatingPoint, RapidProgress, RapidWindow, ThemeCount } from "../models";
+import type { RatingPoint, RapidProgress, RapidWindow, ThemeCount, WeaknessExample, WeaknessProfile } from "../models";
 import { Link } from "../navigation";
 import { useResource } from "../resources";
 import { EmptyState, LoadState } from "./States";
@@ -8,11 +8,57 @@ import { EmptyState, LoadState } from "./States";
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 export function Progress() {
+  const training = useResource(api.practiceSet, "weaknesses");
   const progress = useResource(api.progress, "rapid");
   return <>
-    <div className="page-heading"><h1>Progress</h1><p>Rated Chess.com Rapid</p></div>
+    <div className="page-heading"><h1>Progress</h1></div>
+    <LoadState resource={training}>{({ profile }) => profile ? <Weaknesses profile={profile} /> : null}</LoadState>
+    <div className="page-heading"><h2>Rated Chess.com Rapid</h2></div>
     <LoadState resource={progress}>{(report) => <RapidReport report={report} />}</LoadState>
   </>;
+}
+
+function Examples({ examples }: { examples: WeaknessExample[] }) {
+  return <ul>{examples.map((example) => <li key={example.gameId + "/" + example.ply}>
+              <Link href={`/games/${encodeURIComponent(example.gameId)}?ply=${example.ply}`}>
+                {example.severity}{example.miss && " · Miss"} · Move {Math.floor(example.ply / 2) + 1}
+              </Link>
+            </li>)}</ul>;
+}
+
+function Weaknesses({ profile }: { profile: WeaknessProfile }) {
+  const [sort, setSort] = useState("priority");
+  const rows = [...profile.rows];
+  if (sort === "misses") rows.sort((a, b) => b.misses - a.misses);
+  if (sort === "blunders") rows.sort((a, b) => b.blunders - a.blunders);
+  return <section className="report-section weakness-profile">
+    <header className="section-heading"><h2>Weakness profile</h2><Link href="/learning">Daily practice</Link></header>
+    <p>Last {profile.games} analyzed games · All time controls</p>
+    {profile.rows.length ? <>
+      <label className="player-select">Sort themes
+        <select value={sort} onChange={(event) => setSort(event.target.value)}>
+          <option value="priority">Training priority</option>
+          <option value="misses">Most misses</option>
+          <option value="blunders">Most blunders</option>
+        </select>
+      </label>
+      <div className="table-scroll"><table className="report-table">
+        <thead><tr><th>Theme</th><th>Games</th><th>Previous</th><th>Misses</th><th>Blunders</th><th>First try</th></tr></thead>
+        <tbody>{rows.map((row) => <tr key={row.theme}>
+          <th scope="row"><details><summary>{row.theme}</summary>
+            <Examples examples={row.examples} />
+          </details></th>
+          <td>{row.games} / {profile.games}</td><td>{profile.previous ? `${row.previous} / ${profile.previous}` : "—"}</td>
+          <td>{row.misses}</td><td>{row.blunders}</td><td>{row.attempts ? `${row.correct} / ${row.attempts}` : "—"}</td>
+        </tr>)}</tbody>
+      </table></div>
+      <p className="muted">Training priority puts recurring themes first. Priority reflects recency, games affected, score lost and scheduled first tries. Expand a theme to replay its positions.</p>
+    </> : <p>No themes yet. Analyze games or label a turning point in review.</p>}
+    {Boolean(profile.unclassified?.length) && <details className="ratings-data">
+      <summary>Unclassified positions</summary><Examples examples={profile.unclassified!} />
+    </details>}
+    <p className="muted">Up to five turning points per game · {profile.unknown} unclassified. A miss can also be a blunder. Saved themes override automatic labels.</p>
+  </section>;
 }
 
 function RapidReport({ report }: { report: RapidProgress }) {

@@ -5,6 +5,15 @@ import { useResource } from "../resources";
 import { activeJob, JobStatus, useJob } from "./Jobs";
 import { ErrorNotice } from "./States";
 
+function lastRefreshDate() {
+  try {
+    const timestamp = localStorage.getItem("chesslab.lastRefresh");
+    return timestamp && Number.isFinite(Date.parse(timestamp)) ? timestamp : null;
+  } catch {
+    return null;
+  }
+}
+
 export function ArchiveImport({ onImported }: { onImported: () => void }) {
   const service = useResource(api.status, "archive-status");
   const recent = useResource(api.jobs, "archive-jobs");
@@ -12,7 +21,7 @@ export function ArchiveImport({ onImported }: { onImported: () => void }) {
   const [jobId, setJobId] = useState<string>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [lastRefresh, setLastRefresh] = useState(() => localStorage.getItem("chesslab.lastRefresh"));
+  const [lastRefresh, setLastRefresh] = useState(lastRefreshDate);
   const initial = recent.value?.items.find(({ kind }) => kind === "chesscom");
   const job = useJob(jobId ?? initial?.id);
   const now = job.value ?? (jobId ? undefined : initial);
@@ -26,10 +35,15 @@ export function ArchiveImport({ onImported }: { onImported: () => void }) {
   }, [importedCount, latestRefresh]); // Refresh only as imported data becomes available.
 
   useEffect(() => {
-    if (!latestRefresh || localStorage.getItem("chesslab.lastRefreshJob") === latestRefresh) return;
+    if (!latestRefresh) return;
     const finishedAt = new Date().toISOString();
-    localStorage.setItem("chesslab.lastRefreshJob", latestRefresh);
-    localStorage.setItem("chesslab.lastRefresh", finishedAt);
+    try {
+      if (localStorage.getItem("chesslab.lastRefreshJob") === latestRefresh) return;
+      localStorage.setItem("chesslab.lastRefresh", finishedAt);
+      localStorage.setItem("chesslab.lastRefreshJob", latestRefresh);
+    } catch {
+      // The import still works when the browser blocks local storage.
+    }
     setLastRefresh(finishedAt);
   }, [latestRefresh]);
 

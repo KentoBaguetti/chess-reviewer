@@ -279,6 +279,10 @@ function FeedbackPanel({ feedback, prompt }: { feedback: Feedback; prompt: Promp
   }
   return <section className="feedback-panel" aria-label="Attempt feedback" role="region">
     <div className={`verdict verdict-${feedback.verdict}`} role="status">{verdict}</div>
+    {feedback.classification && <p className="diagnosis">
+      <strong>Original move · {feedback.classification.severity}{feedback.classification.miss && " · Miss"}</strong>
+      <span>{feedback.classification.themes.join(" · ") || "Unclassified"} · {Math.round(feedback.classification.loss * 100)} pp expected score lost</span>
+    </p>}
     <p>{feedback.explanation}</p>
     {feedback.nextDueDate && <p className="due-note">Next due <time dateTime={feedback.nextDueDate}>{formatDueDate(feedback.nextDueDate)}</time></p>}
     {feedback.drill && feedback.drill.line.length > 0 && <p className="drill-line">

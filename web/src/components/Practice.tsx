@@ -1,29 +1,46 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { DueOccurrence, PracticeSet, SavedExercise } from "../models";
 import { Link } from "../navigation";
 import { useResource } from "../resources";
 import { formatDueDate, PromptSession } from "./Prompt";
 import { PracticeSetIntro, PracticeSetSession } from "./PracticeSet";
-import { EmptyState, Loading, LoadState } from "./States";
+import { Loading, LoadState } from "./States";
 
 export function Practice() {
   const due = useResource(api.due, "practice");
   const saved = useResource(api.exercises, "practice");
   const [selected, setSelected] = useState<SavedExercise>();
+  const [revision, refreshPlan] = useState(0);
   const [activeSet, setActiveSet] = useState<PracticeSet>();
 
-  return <>
+  const session = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const plan = useRef<HTMLElement>(null);
+  const wasInSession = useRef(false);
+  const inSession = Boolean(selected || activeSet);
+  useEffect(() => {
+    if (inSession) {
+      session.current?.focus({ preventScroll: true });
+      session.current?.scrollIntoView({ block: "start" });
+    } else if (wasInSession.current) {
+      (trigger.current?.isConnected ? trigger.current : plan.current)?.focus();
+      trigger.current = null;
+    }
+    wasInSession.current = inSession;
+  }, [inSession]);
+
+  return <div ref={session} tabIndex={-1} className="practice-view">
     <div hidden={Boolean(activeSet)}>
       <div className="page-heading"><h1>Practice</h1></div>
       <div hidden={Boolean(selected)}>
         {due.loading ? <Loading text="Loading the practice queue…" /> : <LoadState resource={due}>{({ items }) =>
-          <DueSession key={items.map(({ occurrenceId }) => occurrenceId).join(",")} items={items} onRefresh={due.reload} onRecorded={saved.reload} />
+          <DueSession key={items.map(({ occurrenceId }) => occurrenceId).join(",")} items={items} onRefresh={due.reload} onRecorded={() => { saved.reload(); refreshPlan((n) => n + 1); }} />
         }</LoadState>}
-        <PracticeSetIntro onStart={setActiveSet} />
+        <PracticeSetIntro ref={plan} key={revision} onStart={setActiveSet} />
       </div>
-      {selected && <SavedPosition key={selected.id} exercise={selected} onBack={() => setSelected(undefined)} />}
-      <section className="saved-practice" aria-labelledby="saved-exercises">
+      {selected && <SavedPosition key={selected.id} exercise={selected} onBack={() => { setSelected(undefined); refreshPlan((n) => n + 1); }} />}
+      <section hidden={Boolean(selected)} className="saved-practice" aria-labelledby="saved-exercises">
         <header className="section-heading"><h2 id="saved-exercises">Saved exercises</h2></header>
         <LoadState resource={saved}>{({ items }) => items.length ? <ul>
           {items.map((exercise) => <li key={exercise.id}>
@@ -31,21 +48,21 @@ export function Practice() {
               {exercise.white} vs. {exercise.black}
             </Link>
             <time dateTime={exercise.dueDate}>Due {formatDueDate(exercise.dueDate)}</time>
-            <button type="button" className="secondary" onClick={() => setSelected(exercise)}>Practice now</button>
+            <button type="button" className="secondary" onClick={(event) => { trigger.current = event.currentTarget; setSelected(exercise); }}>Practice now</button>
           </li>)}
         </ul> : <p className="muted">Positions you save during game review appear here.</p>}</LoadState>
       </section>
     </div>
     {activeSet && <PracticeSetSession set={activeSet} saved={saved.value?.items ?? []}
-      onSaved={saved.reload} onBack={() => setActiveSet(undefined)} />}
-  </>;
+      onSaved={saved.reload} onBack={() => { setActiveSet(undefined); refreshPlan((n) => n + 1); }} />}
+  </div>;
 }
 
 function SavedPosition({ exercise, onBack }: { exercise: SavedExercise; onBack: () => void }) {
   const prompt = useResource((signal) => api.prompt(exercise.momentId, signal), exercise.id);
   return <>
     <div className="review-toolbar">
-      <button type="button" className="secondary" onClick={onBack}>Back to due queue</button>
+      <button type="button" className="secondary" onClick={onBack}>Back to practice</button>
       <p className="muted">Extra practice keeps your next due date.</p>
     </div>
     <LoadState resource={prompt}>{(value) => <PromptSession prompt={value} mode="retry" />}</LoadState>
@@ -55,13 +72,10 @@ function SavedPosition({ exercise, onBack }: { exercise: SavedExercise; onBack: 
 function DueSession({ items, onRefresh, onRecorded }: { items: DueOccurrence[]; onRefresh: () => void; onRecorded: () => void }) {
   const [index, setIndex] = useState(0);
   const current = items[index];
-  if (!current) return <EmptyState title="No exercises due">
-    <p>{items.length ? "You’ve finished the positions due today." : "Upcoming positions are listed under Saved exercises."}</p>
-    <Link href="/games" className="text-button">Go to games</Link>
-  </EmptyState>;
+  if (!current) return <h2 className="due-status">No exercises due</h2>;
   return <>
     <div className="review-toolbar">
-      <p aria-live="polite">{items.length - index} {items.length - index === 1 ? "exercise" : "exercises"} in this session</p>
+      <p aria-live="polite">Scheduled review {index + 1} of {items.length}</p>
       <span className="muted">Due {formatDueDate(current.dueDate)}</span>
     </div>
     <DuePosition key={current.occurrenceId} occurrence={current} onNext={() => setIndex(index + 1)} onRefresh={onRefresh} onRecorded={onRecorded} last={index === items.length - 1} />

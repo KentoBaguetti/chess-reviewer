@@ -19,21 +19,30 @@ const pages = [
   { href: "/settings", name: "Settings" },
 ];
 
+function routeId(match: RegExpMatchArray | null) {
+  if (!match) return;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return undefined;
+  }
+}
+
 function App() {
   const location = useLocation();
   const [path, query] = location.split("?");
   const status = useResource(api.status, "status");
-  const reviewPath = path.match(/^\/games\/([^/]+)\/review$/);
-  const gamePath = path.match(/^\/games\/([^/]+)$/);
-  const playPath = path.match(/^\/play\/([^/]+)$/);
+  const reviewId = routeId(path.match(/^\/games\/([^/]+)\/review$/));
+  const gameId = routeId(path.match(/^\/games\/([^/]+)$/));
+  const playId = routeId(path.match(/^\/play\/([^/]+)$/));
   const section = path === "/practice" ? "learning" : path.split("/")[1] || "games";
   let page;
-  if (reviewPath) {
-    page = <Review key={reviewPath[1]} gameId={decodeURIComponent(reviewPath[1])} />;
-  } else if (gamePath) {
-    page = <GamePage key={gamePath[1]} gameId={decodeURIComponent(gamePath[1])} search={new URLSearchParams(query)} />;
-  } else if (playPath) {
-    page = <PlayPage key={playPath[1]} gameId={decodeURIComponent(playPath[1])} />;
+  if (reviewId) {
+    page = <Review key={reviewId} gameId={reviewId} />;
+  } else if (gameId) {
+    page = <GamePage key={gameId} gameId={gameId} search={new URLSearchParams(query)} />;
+  } else if (playId) {
+    page = <PlayPage key={playId} gameId={playId} />;
   } else if (path === "/play") {
     page = <PlaySetupPage key={query} search={new URLSearchParams(query)} />;
   } else if (path === "/" || path === "/games") {

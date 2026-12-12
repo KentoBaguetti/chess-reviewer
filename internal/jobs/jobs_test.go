@@ -190,3 +190,120 @@ func waitForState(t *testing.T, ctx context.Context, manager *Manager, id, state
 		}
 	}
 }
+
+func TestKindsOverlapAndPauseDrainsAll(t *testing.T) {
+	m := NewManager(openJobsStore(t).DB())
+	started := make(chan string, 3)
+	for _, kind := range []string{"chesscom", "analysis"} {
+		m.Register(kind, func(ctx context.Context, j Job, _ *Reporter) error {
+			started <- j.Kind
+			<-ctx.Done()
+			if j.Kind == "chesscom" {
+				return nil
+			} // completed as pause arrived
+			return ctx.Err()
+		})
+	}
+	ctx := startManager(t, m)
+	submit := func(kind, key string) Job {
+		j, err := m.Submit(ctx, kind, key, nil, json.RawMessage("{}"), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j
+	}
+	expect := func(kind string) {
+		select {
+		case got := <-started:
+			if got != kind {
+				t.Fatalf("started %s before %s", got, kind)
+			}
+		case <-ctx.Done():
+			t.Fatalf("%s blocked", kind)
+		}
+	}
+	a := submit("analysis", "a")
+	expect("analysis")
+	b := submit("analysis", "b")
+	c := submit("chesscom", "c")
+	expect("chesscom")
+	resume, err := m.Pause(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{a.ID: "queued", b.ID: "queued", c.ID: "completed"} {
+		got, err := m.Get(ctx, id)
+		if err != nil || got.State != want {
+			t.Fatalf("paused %s: %+v %v", want, got, err)
+		}
+	}
+	resume()
+	expect("analysis")
+	if _, err := m.Cancel(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	expect("analysis")
+}
+
+func TestCloseWhileClaimWaitsForDatabase(t *testing.T) {
+	db := openJobsStore(t).DB()
+	m := NewManager(db)
+	m.Register("analysis", func(context.Context, Job, *Reporter) error { return nil })
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	// Start the claim loop after recording the baseline so even the first
+	// attempt is observable. Manager.Start would first need the database.
+	before := db.Stats().WaitCount
+	workerCtx, stop := context.WithCancel(ctx)
+	m.cancel = stop
+	defer stop()
+	go func() {
+		defer close(m.done)
+		m.worker(workerCtx, m.wake["analysis"], queuedJobs+" AND kind = ?", "analysis")
+	}()
+	for db.Stats().WaitCount == before {
+		select {
+		case <-ctx.Done():
+			t.Fatal("worker did not attempt claim")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	done := make(chan error, 1)
+	go func() { done <- m.Close(ctx) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("close blocked by database wait")
+	}
+}
+
+func TestStartupFailsUnsupportedJobsWithoutRunners(t *testing.T) {
+	db := openJobsStore(t).DB()
+	for _, state := range []string{"queued", "running", "completed", "cancelled"} {
+		_, err := db.ExecContext(t.Context(), `INSERT INTO jobs
+  (id,kind,job_key,state,input_json,created_at,updated_at)
+  VALUES (?, 'retired', ?, ?, '{}', '2026-12-10','2026-12-10')`, state, state, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := NewManager(db)
+	ctx := startManager(t, m)
+	for _, id := range []string{"queued", "running"} {
+		j := waitForState(t, ctx, m, id, "failed")
+		if j.Error == nil || j.Error.Code != "unsupported_job" || j.Error.Retryable {
+			t.Fatalf("%s: %+v", id, j.Error)
+		}
+	}
+	for _, state := range []string{"completed", "cancelled"} {
+		waitForState(t, ctx, m, state, state)
+	}
+}

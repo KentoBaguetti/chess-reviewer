@@ -4,6 +4,7 @@ import { opposite, variationPositions } from "../chess";
 import { ApiError } from "../errors";
 import type { PlayGame, PlaySource, PlayTurn } from "../models";
 import { Link, navigate } from "../navigation";
+import { continuationPGN } from "../playReview";
 import { useResource } from "../resources";
 import { Board } from "./Board";
 import { EmptyState, ErrorNotice, Loading, LoadState } from "./States";
@@ -69,6 +70,8 @@ function Playing({ initial, reload }: { initial: PlayGame; reload: () => void })
   const [pending, setPending] = useState<PlayTurn>();
   const [failed, setFailed] = useState<PlayTurn>();
   const [error, setError] = useState<unknown>();
+  const [saving, setSaving] = useState(false);
+  const [savedHref, setSavedHref] = useState<string>();
   const busy = useRef(false);
   const active = useRef(true);
 
@@ -101,8 +104,30 @@ function Playing({ initial, reload }: { initial: PlayGame; reload: () => void })
     void submit({ requestId: crypto.randomUUID(), version: game.version, action, move });
   }
 
+  async function saveAndReview() {
+    if (busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    setError(undefined);
+    try {
+      const source = game.openingFen ? undefined : await api.game(game.gameId);
+      if (!active.current) return;
+      const { gameId, existing } = await api.importPGN(continuationPGN(game, source), game.playerColor);
+      const href = `/games/${encodeURIComponent(gameId)}`;
+      if (active.current) setSavedHref(href);
+      // Replay tracks the job and lets the player resume an existing review.
+      if (!existing) await api.startAnalysis(gameId);
+      if (active.current) navigate(href);
+    } catch (problem) {
+      if (active.current) setError(problem);
+    } finally {
+      busy.current = false;
+      if (active.current) setSaving(false);
+    }
+  }
+
   const ended = game.result !== "*";
-  const stale = error instanceof ApiError && error.status === 409;
+  const stale = !ended && error instanceof ApiError && error.status === 409;
   const locked = Boolean(pending || failed || stale);
   const optimistic = pending?.move && variationPositions(game.fen, [pending.move])[1];
   const source = game.openingFen ? "/learning/openings" : sourceHref(game.gameId, game.startPly);
@@ -124,7 +149,7 @@ function Playing({ initial, reload }: { initial: PlayGame; reload: () => void })
           ply={game.line.length + Number(Boolean(optimistic))}
           onMove={ended ? undefined : (move) => play("move", move)} busy={locked} />
         <div className="board-player bottom"><span className={`color-dot ${game.playerColor}`} />You</div>
-        {error !== undefined && <ErrorNotice error={error} retry={stale ? reload : failed ? () => { void submit(failed); } : undefined}
+        {!ended && error !== undefined && <ErrorNotice error={error} retry={stale ? reload : failed ? () => { void submit(failed); } : undefined}
           retryLabel={stale ? "Reload game" : undefined} />}
       </div>
       <aside className="replay-side">
@@ -132,7 +157,13 @@ function Playing({ initial, reload }: { initial: PlayGame; reload: () => void })
         <div className="panel-content">
           <p role="status">{ended ? resultText(game) : pending ? "Stockfish is replying…" : "Your move"}</p>
           {game.line.length > 0 && <p className="drill-line" aria-label="Moves played">{game.line.map(({ san }) => san).join(" · ")}</p>}
+          {ended && error !== undefined && <ErrorNotice error={error} />}
           <div className="action-row prompt-controls">
+            {ended && game.line.length > 0 && (savedHref && !saving ?
+              <Link className="primary" href={savedHref}>Open saved game</Link> :
+              <button type="button" className="primary" disabled={saving} onClick={saveAndReview}>
+                {saving ? "Saving…" : "Save and review"}
+              </button>)}
             {!ended && game.line.length >= 2 && <button className="secondary" type="button" disabled={locked} onClick={() => play("undo")}>Undo last turn</button>}
             {ended ? <Link className="secondary" href={again}>Play again</Link> :
               <button type="button" className="secondary" disabled={locked} onClick={() => play("resign")}>Resign</button>}

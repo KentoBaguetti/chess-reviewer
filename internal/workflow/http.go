@@ -39,6 +39,7 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+api.Prefix+"/games/{id}/analysis", h.startAnalysis)
 	mux.HandleFunc("GET "+api.Prefix+"/games/{id}/analysis", h.graph)
 	mux.HandleFunc("GET "+api.Prefix+"/games/{id}/review", h.review)
+	mux.HandleFunc("GET "+api.Prefix+"/games/{id}/review/summary", h.reviewSummary)
 	mux.HandleFunc("POST "+api.Prefix+"/games/{id}/review/complete", h.completeReview)
 	mux.HandleFunc("PATCH "+api.Prefix+"/moments/{id}", h.editMoment)
 	mux.HandleFunc("GET "+api.Prefix+"/prompts/{id}", h.prompt)
@@ -140,8 +141,17 @@ func (h *HTTP) startAnalysis(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HTTP) graph(w http.ResponseWriter, r *http.Request) {
-	graph, _, err := h.store.Analysis(r.Context(), r.PathValue("id"))
+	raw, _, err := h.store.Analysis(r.Context(), r.PathValue("id"))
+	var graph analysisGraph
+	if err == nil {
+		err = json.Unmarshal(raw, &graph)
+	}
 	write(w, graph, err)
+}
+
+func (h *HTTP) reviewSummary(w http.ResponseWriter, r *http.Request) {
+	value, err := h.store.ReviewSummary(r.Context(), r.PathValue("id"))
+	write(w, value, err)
 }
 
 func (h *HTTP) review(w http.ResponseWriter, r *http.Request) {

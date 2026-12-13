@@ -73,5 +73,61 @@
     "nextDueDate": "2026-12-11",
     "sourceGameId": "g1",
     "ply": 0
+  },
+  "reviewSummary": {
+    "gameId": "g1",
+    "legacy": false,
+    "accuracy": {
+      "within": 1,
+      "total": 2
+    },
+    "strengths": [
+      {
+        "ply": 2,
+        "fen": "6k1/5p1p/6p1/8/8/8/5PPP/3R2K1 w - - 0 2",
+        "side": "white",
+        "label": "Great",
+        "explanation": "Kf1 brings your king closer to the center. Compare the passive Kh1.",
+        "playedLine": [
+          "g1f1",
+          "h7h5"
+        ],
+        "playedSAN": [
+          "Kf1",
+          "h5"
+        ],
+        "alternativeLine": [
+          "g1h1",
+          "h7h5"
+        ],
+        "alternativeSAN": [
+          "Kh1",
+          "h5"
+        ]
+      }
+    ],
+    "improvements": [
+      {
+        "ply": 0,
+        "fen": "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1",
+        "side": "white",
+        "label": "Blunder",
+        "explanation": "Re8 delivers checkmate. Black’s own pawns block the escape squares.",
+        "playedLine": [
+          "e1d1",
+          "g7g6"
+        ],
+        "playedSAN": [
+          "Rd1",
+          "g6"
+        ],
+        "alternativeLine": [
+          "e1e8"
+        ],
+        "alternativeSAN": [
+          "Re8#"
+        ]
+      }
+    ]
   }
 }

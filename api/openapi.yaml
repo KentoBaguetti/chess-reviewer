@@ -337,6 +337,28 @@ paths:
                 "$ref": "#/components/schemas/Review"
         default:
           "$ref": "#/components/responses/Error"
+  "/games/{id}/review/summary":
+    get:
+      summary: Compare strengths and improvements after blind review
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: Review complete or no blind retries required
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ReviewSummary"
+              examples:
+                mixed:
+                  externalValue: ./fixtures/responses.json#/reviewSummary
+        '409':
+          description: Finish the blind review before requesting move labels or variations.
+        default:
+          "$ref": "#/components/responses/Error"
   "/games/{id}/review/complete":
     post:
       summary: Complete a review after all moments are addressed
@@ -1222,6 +1244,42 @@ components:
       - gameId
       - perspective
       - points
+    ReviewSummary:
+      type: object
+      required: [gameId, legacy, accuracy, strengths, improvements]
+      properties:
+        gameId: {type: string}
+        legacy:
+          type: boolean
+          description: Older analyses have no strength or accuracy data until reanalyzed.
+        accuracy:
+          type: object
+          description: Eligible decisions within three expected score percentage points, excluding missed or allowed mates from the numerator. Zero total means unavailable.
+          required: [within, total]
+          properties:
+            within: {type: integer, minimum: 0}
+            total: {type: integer, minimum: 0}
+        strengths:
+          type: array
+          maxItems: 3
+          items: {"$ref": "#/components/schemas/ReviewHighlight"}
+        improvements:
+          type: array
+          items: {"$ref": "#/components/schemas/ReviewHighlight"}
+    ReviewHighlight:
+      type: object
+      description: Both UCI lines start at the pre-move FEN. Only the first played move is from the game. Subsequent moves are engine suggestions. SAN arrays follow the same order.
+      required: [ply, fen, side, label, explanation, playedLine, playedSAN, alternativeLine, alternativeSAN]
+      properties:
+        ply: {type: integer, minimum: 0}
+        fen: {type: string}
+        side: {type: string, enum: [white, black]}
+        label: {type: string, enum: [Great, Best, Excellent, Inaccuracy, Mistake, Blunder]}
+        explanation: {type: string}
+        playedLine: {type: array, minItems: 1, items: {type: string}}
+        playedSAN: {type: array, minItems: 1, items: {type: string}}
+        alternativeLine: {type: array, minItems: 1, items: {type: string}}
+        alternativeSAN: {type: array, minItems: 1, items: {type: string}}
     ReviewMoment:
       type: object
       additionalProperties: false

@@ -82,6 +82,11 @@ func (a *AnalysisJobs) Run(ctx context.Context, job jobs.Job, reporter *jobs.Rep
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
+	// Startup and restore can requeue jobs from an older release. A retry
+	// of the same input cannot produce results under a different profile.
+	if input.Profile != a.profile.ID() {
+		return &jobs.Failure{Code: "analysis_profile_changed", Message: "The analysis profile changed. Start a new analysis."}
+	}
 	result, err := a.analyzer.Analyze(ctx, record, checkpoints{a.store}, func(done, total int, phase string) {
 		_ = reporter.Update(ctx, done, total, phase, nil)
 	})

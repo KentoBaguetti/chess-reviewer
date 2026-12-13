@@ -22,7 +22,8 @@ function Decisions({ summary }: { summary: Summary }) {
     setSelected(item);
     setExploring(true);
   }
-  if (selected && exploring) return <DecisionReplay item={selected} onBack={() => setExploring(false)} />;
+  if (selected && exploring) return <DecisionReplay item={selected} isStrength={summary.strengths.includes(selected)}
+    onBack={() => setExploring(false)} />;
 
   return <section aria-label="Review summary">
     {summary.legacy ? <LegacyReview gameId={summary.gameId} /> : <Accuracy {...summary.accuracy} />}
@@ -111,13 +112,16 @@ function Highlights({ title, items, positive, empty, onSelect, previous }: {
   </section>;
 }
 
-function DecisionReplay({ item, onBack }: { item: Highlight; onBack: () => void }) {
+function DecisionReplay({ item, isStrength, onBack }: { item: Highlight; isStrength: boolean; onBack: () => void }) {
   const [alternative, setAlternative] = useState(false);
   const [index, setIndex] = useState(0);
   const moves = alternative ? item.alternativeLine : item.playedLine;
   const san = alternative ? item.alternativeSAN : item.playedSAN;
   const positions = variationPositions(item.fen, moves);
   const final = positions.length - 1;
+  const comparison = isStrength
+    ? "Compare your move with this weaker alternative."
+    : "Stockfish recommends this stronger continuation.";
 
   function goTo(step: number) {
     setIndex(Math.max(0, Math.min(final, step)));
@@ -158,7 +162,7 @@ function DecisionReplay({ item, onBack }: { item: Highlight; onBack: () => void 
           {san.slice(0, final).map((move, i) => <button type="button" key={i}
             aria-current={index === i + 1 ? "step" : undefined} onClick={() => goTo(i + 1)}>{move}</button>)}
         </div>
-        <p className="muted">{alternative ? "Stockfish suggests this line from the same position." :
+        <p className="muted">{alternative ? comparison :
           final === 1 ? "This is the move you played." : "The first move is yours. Stockfish suggests the continuation."}</p>
       </div>
     </div>

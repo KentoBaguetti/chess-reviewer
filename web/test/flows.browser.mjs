@@ -816,6 +816,7 @@ test("blind review unlocks a replayable summary only after finishing", async (t)
   await page.keyboard.press("ArrowRight");
   await replay.getByText("Kf1 · 1 of 2").waitFor();
   await button("Alternative").click();
+  await replay.getByText("Compare your move with this weaker alternative.").waitFor();
   await replay.getByText("Before your move").waitFor();
   await button("Next move").click();
   await replay.getByText("Kh1 · 1 of 2").waitFor();
@@ -826,6 +827,7 @@ test("blind review unlocks a replayable summary only after finishing", async (t)
   await fits(page, "balanced-mobile");
   await button("1. Rd1 · Blunder").click();
   await button("Alternative").click();
+  await replay.getByText("Stockfish recommends this stronger continuation.").waitFor();
   await page.keyboard.press("End");
   await replay.getByText("Re8# · 1 of 1").waitFor();
   await fits(page, "balanced-replay");

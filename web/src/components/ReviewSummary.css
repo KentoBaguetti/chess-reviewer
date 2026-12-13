@@ -122,8 +122,7 @@
   }
   .review-decision:not(:last-child) { border-radius: 0; border-bottom: 1px solid var(--line); }
   .review-decision[data-preview] {
-    background: color-mix(in srgb, var(--verdict) 7%, white);
-    box-shadow: inset 4px 0 var(--verdict);
+    background: color-mix(in srgb, var(--verdict) 10%, white);
   }
   .review-decision span span { margin-top: .18rem; line-height: 1.38; }
   .review-decision b, .position-preview b, .guide-move strong {

@@ -312,12 +312,23 @@ func TestReviewPracticeAndRestore(t *testing.T) {
 	if !summary.Legacy || summary.Accuracy.Total != 0 || len(summary.Strengths) != 0 || len(summary.Improvements) != 1 {
 		t.Fatalf("legacy summary: %+v", summary)
 	}
+	profile := decodeResponse[PracticeSet](t, send(handler, "GET", "/practice/set", nil, ""), 200).Profile
+	if len(profile.Rows) != 1 || profile.Rows[0].Theme != "missed tactics" {
+		t.Fatalf("confirmed theme missing before reanalysis: %+v", profile)
+	}
 	if err := app.store.SaveAnalysis(ctx, gameID, "new-revision", "white", []byte(`{"summary":{"accuracy":{"within":1,"total":2}}}`), nil); err != nil {
 		t.Fatal(err)
 	}
 	summary = decodeResponse[ReviewSummary](t, send(handler, "GET", reviewPath+"/summary", nil, ""), 200)
 	if summary.Legacy || summary.Accuracy.Total != 2 || len(summary.Improvements) != 0 || onlyDue(t, handler) != third {
 		t.Fatalf("reanalysis changed the schedule or leaked old evidence: %+v", summary)
+	}
+	// Active reports follow the new review. Scheduled practice retains its history.
+	after := decodeResponse[progress.Report](t, send(handler, "GET", "/progress/rapid", nil, ""), 200)
+	profile = decodeResponse[PracticeSet](t, send(handler, "GET", "/practice/set", nil, ""), 200).Profile
+	if after.Recent.ReviewedCount != 0 || len(after.Recent.Themes) != 0 || len(profile.Rows) != 0 ||
+		after.FirstTry != report.FirstTry {
+		t.Fatalf("unexpected reports after reanalysis: rapid=%+v profile=%+v", after, profile)
 	}
 	assertBlind(t, handler, promptPath)
 	assertNoFeedback(t, handler, attemptPath, missFeedback.AttemptID, third.OccurrenceID)

@@ -72,8 +72,10 @@ function LegacyReview({ gameId }: { gameId: string }) {
 
   return <>
     <div className="notice">
-      <p>This older review lacks strengths and accuracy. New analysis starts a fresh review and keeps saved exercises.</p>
-      <button type="button" className="secondary" disabled={pending} ref={button} onClick={() => void reanalyze()}>
+      <p id="reanalysis-effects">Reanalyze to see strengths and accuracy. This starts a fresh review.
+        Your previous completion and confirmed themes for this game will stop counting toward Rapid progress
+        and your weakness profile. Saved exercises, due dates and practice history stay the same.</p>
+      <button type="button" className="secondary" aria-describedby="reanalysis-effects" disabled={pending} ref={button} onClick={() => void reanalyze()}>
         {pending ? "Starting…" : "Reanalyze game"}
       </button>
     </div>

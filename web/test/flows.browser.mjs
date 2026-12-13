@@ -853,6 +853,12 @@ test("a quiet review retries summary loading and offers reanalysis for older gam
   await page.getByText("Unavailable", { exact: true }).waitFor();
   assert.equal(await page.getByText("0 highlights").count(), 2);
   await page.reload();
-  await page.getByRole("button", { name: "Reanalyze game" }).waitFor();
+  const reanalyze = page.getByRole("button", { name: "Reanalyze game" });
+  await reanalyze.waitFor();
+  const warning = page.locator("#reanalysis-effects");
+  assert.ok(await warning.isVisible());
+  assert.equal(await reanalyze.getAttribute("aria-describedby"), "reanalysis-effects");
+  assert.match(await warning.innerText(), /completion and confirmed themes.*stop counting.*Rapid progress and your weakness profile/);
+  assert.match(await warning.innerText(), /Saved exercises, due dates and practice history stay the same/);
   assert.equal(await page.getByText("Moves within tolerance").count(), 0);
 });

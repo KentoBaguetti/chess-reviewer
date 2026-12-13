@@ -862,3 +862,33 @@ test("a quiet review retries summary loading and offers reanalysis for older gam
   assert.match(await warning.innerText(), /Saved exercises, due dates and practice history stay the same/);
   assert.equal(await page.getByText("Moves within tolerance").count(), 0);
 });
+
+test("replay evaluation follows the position and board orientation only when enabled", async (t) => {
+  const path = "/api/v1/games/" + game.id;
+  let reads = 0;
+  const page = await pageWithAPI(t, (route, _request, reply) => {
+    if (route === path) return reply({ ...game, reviewStatus: "complete" });
+    if (route === path + "/analysis") {
+      reads++;
+      return reply({ points: [0, 125, -125].map((centipawns, ply) => ({ ply, centipawns, mate: null, expectedScore: null })) });
+    }
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/games/" + game.id);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await button("Show evaluation").waitFor();
+  assert.equal(reads, 0);
+  await button("Show evaluation").click();
+  const bar = page.locator(".evaluation-bar");
+  await bar.getByText("0.00").waitFor();
+  await page.locator(".score-chart select").selectOption("1");
+  await bar.getByText("+1.25").waitFor();
+  await button("Flip board").click();
+  assert.equal(await bar.getAttribute("data-orientation"), "black");
+  await button("Final position").click();
+  await bar.getByText("-1.25").waitFor();
+  assert.equal(await bar.getAttribute("data-side"), "black");
+  await fits(page, "replay-evaluation");
+  await button("Hide evaluation").click();
+  assert.equal(await bar.count(), 0);
+});

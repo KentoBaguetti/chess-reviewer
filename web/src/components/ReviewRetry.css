@@ -1,0 +1,12 @@
+.review-retry .retry-guide {
+  display: grid;
+  justify-items: start;
+  gap: 1rem;
+}
+.review-retry .retry-guide h2 { font-size: 1.35rem; margin-bottom: .45rem; }
+.review-retry .retry-move { display: block; font-size: 1.55rem; color: var(--accent); margin-block: .45rem; }
+.review-retry .muted { border-top: 1px solid var(--line); padding-top: .85rem; font-size: .9rem; }
+.review-retry .text-button { min-height: 2.5rem; }
+@media (max-width: 790px) {
+  .review-retry.prompt-session, .review-retry .retry-guide { gap: .7rem; }
+}

@@ -5,7 +5,7 @@ import { formatTimeControl, moveGroups, opposite } from "../chess";
 import type { Color, Game } from "../models";
 import { Link } from "../navigation";
 import { useResource } from "../resources";
-import { AnalysisPanel } from "./Evaluation";
+import { AnalysisPanel, EvaluatedBoard } from "./Evaluation";
 import { Board } from "./Board";
 import { ErrorNotice, LoadState } from "./States";
 import { playHref } from "./Play";
@@ -22,6 +22,11 @@ export function GamePage({ gameId, search }: { gameId: string; search: URLSearch
 export function Replay({ game: baseGame, initialPly, existing }: { game: Game; initialPly: number; existing: boolean }) {
   const [game, setGame] = useState(baseGame);
   const [ply, setPly] = useState(Math.min(game.moves.length, Math.max(0, Number.isSafeInteger(initialPly) ? initialPly : 0)));
+  const [exploring, setExploring] = useState(false);
+  const analysis = useResource(
+    (signal) => exploring ? api.analysis(game.id, signal) : Promise.resolve(undefined),
+    `${game.id}:${game.playerColor}:${exploring}`,
+  );
   const [flipped, setFlipped] = useState(false);
   const [error, setError] = useState<unknown>();
   const [notice, setNotice] = useState("");
@@ -46,6 +51,7 @@ export function Replay({ game: baseGame, initialPly, existing }: { game: Game; i
     setSavingColor(true);
     try {
       setGame(await api.setPlayerColor(game.id, color));
+      setExploring(false);
       setFlipped(false);
     } catch (problem) {
       setError(problem);
@@ -64,6 +70,12 @@ export function Replay({ game: baseGame, initialPly, existing }: { game: Game; i
       goTo(position);
     }
   }
+
+  const board = <Board fen={current?.fen ?? game.initialFen} orientation={orientation} lastMove={current?.uci} ply={ply}
+    onMove={(played) => {
+      if (played === next?.uci) goTo(ply + 1);
+      else setNotice(next ? "Use the recorded move to advance the replay." : "You’re at the end of the game.");
+    }} />;
 
   return <>
     <header className="page-heading replay-heading">
@@ -85,11 +97,8 @@ export function Replay({ game: baseGame, initialPly, existing }: { game: Game; i
     <section className="replay-layout" aria-label="Game replay" onKeyDown={navigateReplay}>
       <div>
         <div className="board-player"><span className={`color-dot ${opposite(orientation)}`} />{game[opposite(orientation)] || opposite(orientation)}</div>
-        <Board fen={current?.fen ?? game.initialFen} orientation={orientation} lastMove={current?.uci} ply={ply}
-          onMove={(played) => {
-            if (played === next?.uci) goTo(ply + 1);
-            else setNotice(next ? "Use the recorded move to advance the replay." : "You’re at the end of the game.");
-          }} />
+        {exploring && analysis.value ? <EvaluatedBoard orientation={orientation}
+          point={analysis.value.points.find((point) => point.ply === ply)}>{board}</EvaluatedBoard> : board}
         <div className="board-player bottom"><span className={`color-dot ${orientation}`} />{game[orientation] || orientation}</div>
         <Link className="secondary move-notice" href={playHref({ gameId: game.id, ply })}>Play vs. Stockfish</Link>
         {notice && <p className="move-notice" role="status">{notice}</p>}
@@ -117,7 +126,8 @@ export function Replay({ game: baseGame, initialPly, existing }: { game: Game; i
           <button className="secondary" type="button" title="Final position (End)" aria-label="Final position" disabled={!next} onClick={() => goTo(game.moves.length)}>⏭</button>
           <button className="secondary flip" type="button" onClick={() => setFlipped(!flipped)}>Flip board</button>
         </div>
-      </aside><AnalysisPanel game={game} ply={ply} onSelect={goTo} /></div>
+      </aside><AnalysisPanel game={game} ply={ply} onSelect={goTo}
+        analysis={exploring ? analysis : undefined} onToggle={setExploring} /></div>
     </section>
   </>;
 }

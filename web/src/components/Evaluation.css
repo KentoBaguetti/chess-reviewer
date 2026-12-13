@@ -1,0 +1,65 @@
+.evaluated-board {
+  display: grid;
+  grid-template-columns: clamp(2.25rem, 4vw, 2.75rem) minmax(0, 1fr);
+  gap: clamp(.25rem, .65vw, .55rem);
+}
+.evaluation-bar {
+  position: relative;
+  overflow: hidden;
+  border-radius: 5px;
+  border: 1px solid #52606c;
+  background: #191f26;
+  color: #fff;
+  font-size: .73rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.04em;
+  container-type: inline-size;
+}
+.evaluation-white { position: absolute; inset: auto 0 0; background: #fff; }
+.evaluation-bar[data-orientation="black"] .evaluation-white { inset: 0 0 auto; }
+.evaluation-bar::after {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 2px;
+  background: linear-gradient(to right, #81909d 22%, transparent 22% 78%, #81909d 78%);
+}
+.evaluation-bar span {
+  position: absolute;
+  inset: auto 0 .25rem;
+  font-size: min(.8rem, 30cqi);
+  text-align: center;
+}
+.evaluation-bar[data-side="white"] { color: #12191f; }
+.evaluation-bar[data-orientation="white"][data-side="black"] span,
+.evaluation-bar[data-orientation="black"][data-side="white"] span { inset: .25rem 0 auto; }
+.evaluation-bar[data-side="unknown"] { background: #d9dfe4; border-style: dashed; color: #42505a; }
+.evaluation-bar[data-side="unknown"]::after { display: none; }
+.evaluation-bar[data-side="unknown"] span { bottom: 50%; transform: translateY(50%); }
+@media (prefers-reduced-motion: no-preference) {
+  .evaluation-white { transition: height .16s ease-out; }
+}
+.score-chart .score-canvas {
+  border-radius: 4px;
+  outline: 1px solid #52606c;
+  outline-offset: -1px;
+  background: #ced6db;
+  height: 5rem;
+  position: relative;
+  overflow: hidden;
+  cursor: crosshair;
+}
+.score-canvas svg { display: block; width: 100%; height: 100%; }
+.score-cursor { position: absolute; inset-block: 0; width: 3px; background: #ed9a18; box-shadow: 0 0 0 1px #643d00; }
+.score-cursor i {
+  position: absolute;
+  left: 50%;
+  width: .62rem;
+  height: .62rem;
+  transform: translate(-50%, -50%);
+  background: #ed9a18;
+  border: 2px solid #191f26;
+  box-shadow: 0 0 0 1px #fff;
+  border-radius: 50%;
+}

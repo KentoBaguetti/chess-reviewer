@@ -1,0 +1,67 @@
+.review-start { margin: .25rem 0 1.6rem; }
+.main:has(.game-guide, .decision-replay, .review-retry) { padding-top: .8rem; }
+.main:has(.game-guide) .back-link { margin-bottom: .6rem; }
+.main:has(.game-guide) .page-heading { margin: 0; }
+.main:has(.game-guide) h1 { font-size: 1.55rem; }
+.main:has(.game-guide) .review-toolbar { margin: .3rem 0; }
+.guide-header, .guide-move {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem .8rem;
+}
+.guide-header { margin-bottom: .6rem; font-size: .93rem; }
+.guide-header strong { margin-left: auto; }
+.guide-header span { font-variant-numeric: tabular-nums; }
+.guide-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(1rem, 2.4vw, 2rem);
+}
+.guide-layout > * { min-width: 0; }
+.guide-steps, .guide-jumps { display: grid; gap: .4rem; margin-top: .55rem; }
+.guide-steps { grid-template-columns: repeat(4, 1fr) auto; }
+.guide-steps .secondary { padding-inline: .2rem; font-size: 1.1rem; }
+.guide-jumps { grid-template-columns: 1fr 1fr; }
+.guide-jumps button { padding-inline: .3rem; }
+.guide-board [aria-disabled=true] { opacity: .5; cursor: default; }
+.guide-notes { background: var(--surface); border: 1px solid var(--line); border-radius: .45rem; overflow: hidden; }
+.guide-notes section { padding: 1rem; min-height: 13.5rem; border-top: 4px solid var(--verdict, var(--accent)); }
+.guide-move h2 { font-size: 1.35rem; }
+.guide-move strong, .guide-notation small { color: var(--verdict); font-weight: 700; }
+.guide-move span, .guide-change { color: var(--muted); font-size: .88rem; }
+.guide-move span { margin-left: auto; }
+.guide-change b { margin-left: .4rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+.guide-notes section p, .guide-notes .action-row { margin-top: .65rem; }
+.guide-notation {
+  position: relative;
+  overflow-y: auto;
+  max-height: 12rem;
+  border-block: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.guide-notation > div { display: grid; grid-template-columns: 2.8rem 1fr 1fr; align-items: stretch; }
+.guide-notation > div:nth-child(odd) { background: #f3f6f8; }
+.guide-notation span { align-self: center; text-align: center; color: var(--muted); font-size: .87rem; }
+.guide-notation button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .12rem .5rem;
+  border: 0;
+  padding: .55rem;
+  background: transparent;
+  font-weight: 650;
+  outline-offset: -3px;
+}
+.guide-notation button:hover { background: #dce7ef; }
+.guide-notation button[aria-current] { background: var(--accent); color: white; }
+.guide-notation button[aria-current] small { color: inherit; }
+.guide-notes .score-chart { margin: 0; padding: .9rem 1rem; }
+@media (max-width: 790px) {
+  .guide-layout { grid-template-columns: minmax(0, 1fr); max-width: 36rem; margin: auto; }
+  .guide-jumps button { font-size: .86rem; }
+  .guide-notes section { min-height: 0; }
+  .guide-header { gap: .25rem .55rem; }
+}

@@ -72,6 +72,7 @@ func New(evaluator Engine, profile Profile) *Analyzer {
 }
 
 type Result struct {
+	Accuracy    Accuracy `json:"accuracy"`
 	GameID      string   `json:"gameId"`
 	Engine      string   `json:"engine"`
 	Profile     string   `json:"profile"`
@@ -166,6 +167,7 @@ func (a *Analyzer) Analyze(ctx context.Context, record game.Game, store Checkpoi
 	if record.PlayerColor != nil {
 		player = *record.PlayerColor
 	}
+	result.Accuracy = measureAccuracy(positions, scores, player, a.profile)
 	candidates := shortlist(positions, scores, player, a.profile)
 	total = len(positions) + len(candidates)
 	progress(len(positions), "verifying")

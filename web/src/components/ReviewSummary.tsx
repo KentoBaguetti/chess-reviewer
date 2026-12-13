@@ -1,11 +1,10 @@
 import { useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import { GuidedReview, moveTitle } from "./GuidedReview";
 import { api } from "../api";
-import { boardFromFen, variationPositions } from "../chess";
+import { boardFromFen } from "../chess";
 import type { Highlight, ReviewSummary as Summary } from "../models";
 import { navigate } from "../navigation";
 import { useResource } from "../resources";
-import { Board } from "./Board";
 import { PieceIcon } from "./PieceIcon";
 import { ErrorNotice, LoadState } from "./States";
 import "./ReviewSummary.css";
@@ -16,17 +15,35 @@ export function ReviewSummary({ gameId }: { gameId: string }) {
 }
 
 function Decisions({ summary }: { summary: Summary }) {
+  const [ply, setPly] = useState<number | null>(() => {
+    const value = new URLSearchParams(location.search).get("ply");
+    return value !== null && Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : null;
+  });
   const [selected, setSelected] = useState<Highlight>();
-  const [exploring, setExploring] = useState(false);
+  // Highlights describe the position before a move. The score graph and
+  // game history reference the resulting position, one half-move later.
+  const events = [...summary.strengths, ...summary.improvements].sort((a, b) => a.ply - b.ply);
+  function select(position: number | null) {
+    const url = new URL(location.href);
+    if (position === null) url.searchParams.delete("ply");
+    else url.searchParams.set("ply", String(position));
+    window.history.replaceState(null, "", url);
+    setPly(position);
+  }
   function open(item: Highlight) {
     setSelected(item);
-    setExploring(true);
+    select(item.ply + 1);
   }
-  if (selected && exploring) return <DecisionReplay item={selected} isStrength={summary.strengths.includes(selected)}
-    onBack={() => setExploring(false)} />;
+  if (ply !== null) return <GuidedReview summary={summary} events={events} ply={ply}
+    onSelect={select} onBack={() => select(null)} />;
 
   return <section aria-label="Review summary">
     {summary.legacy ? <LegacyReview gameId={summary.gameId} /> : <Accuracy {...summary.accuracy} />}
+    <div className="action-row review-start">
+      <button type="button" className="primary" onClick={() => { setSelected(undefined); select(0); }}>Review full game</button>
+      {events.length > 0 && <button type="button" className="secondary" onClick={() => open(events[0])}>
+        First key moment</button>}
+    </div>
     <div className="decision-columns">
       <Highlights title="What went well" items={summary.strengths} positive
         empty={summary.legacy ? "Reanalyze to look for strong moves." : "No standout moves met the highlight criteria."}
@@ -83,11 +100,6 @@ function LegacyReview({ gameId }: { gameId: string }) {
   </>;
 }
 
-function moveTitle(item: Highlight) {
-  const number = item.fen.split(" ")[5];
-  return `${number}${item.side === "white" ? "." : "..."} ${item.playedSAN[0]}`;
-}
-
 function Highlights({ title, items, positive, empty, onSelect, previous }: {
   title: string; items: Highlight[]; positive?: boolean; empty: string;
   onSelect: (item: Highlight) => void; previous?: Highlight;
@@ -111,62 +123,5 @@ function Highlights({ title, items, positive, empty, onSelect, previous }: {
         <span aria-hidden="true">›</span>
       </button>;
     })}
-  </section>;
-}
-
-function DecisionReplay({ item, isStrength, onBack }: { item: Highlight; isStrength: boolean; onBack: () => void }) {
-  const [alternative, setAlternative] = useState(false);
-  const [index, setIndex] = useState(0);
-  const moves = alternative ? item.alternativeLine : item.playedLine;
-  const san = alternative ? item.alternativeSAN : item.playedSAN;
-  const positions = variationPositions(item.fen, moves);
-  const final = positions.length - 1;
-  const comparison = isStrength
-    ? "Compare your move with this weaker alternative."
-    : "Stockfish recommends this stronger continuation.";
-
-  function goTo(step: number) {
-    setIndex(Math.max(0, Math.min(final, step)));
-  }
-  function navigateLine(event: KeyboardEvent) {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-    if (event.key === "ArrowLeft") goTo(index - 1);
-    else if (event.key === "ArrowRight") goTo(index + 1);
-    else if (event.key === "Home") goTo(0);
-    else if (event.key === "End") goTo(final);
-    else if (event.key === "Escape") onBack();
-    else return;
-    event.preventDefault();
-  }
-
-  return <section className="decision-replay" aria-label="Decision replay" onKeyDown={navigateLine}>
-    <button type="button" className="text-button" autoFocus onClick={onBack}><span aria-hidden="true">‹ </span>Back to summary</button>
-    <div className="prompt-session">
-      <div>
-        <Board fen={positions[index]} orientation={item.side} lastMove={moves[index - 1]} ply={index} />
-        <div className="decision-controls">
-          <button type="button" className="secondary" aria-label="Previous move" title="Previous move (←)"
-            aria-disabled={index === 0} onClick={() => goTo(index - 1)}>←</button>
-          <span aria-live="polite">{index ? `${san[index - 1]} · ${index} of ${final}` : "Before your move"}</span>
-          <button type="button" className="secondary" aria-label="Next move" title="Next move (→)"
-            aria-disabled={index === final} onClick={() => goTo(index + 1)}>→</button>
-        </div>
-      </div>
-      <div>
-        <h2>{moveTitle(item)} · {item.label}</h2>
-        <p>{item.explanation}</p>
-        <div className="action-row">
-          {["Played move", "Alternative"].map((label, line) =>
-            <button type="button" key={label} className="secondary toggle" aria-pressed={alternative === Boolean(line)}
-              onClick={() => { setAlternative(Boolean(line)); setIndex(0); }}>{label}</button>)}
-        </div>
-        <div className="decision-line" role="group" aria-label="Line moves">
-          {san.slice(0, final).map((move, i) => <button type="button" key={i}
-            aria-current={index === i + 1 ? "step" : undefined} onClick={() => goTo(i + 1)}>{move}</button>)}
-        </div>
-        <p className="muted">{alternative ? comparison :
-          final === 1 ? "This is the move you played." : "The first move is yours. Stockfish suggests the continuation."}</p>
-      </div>
-    </div>
   </section>;
 }

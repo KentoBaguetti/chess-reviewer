@@ -21,9 +21,29 @@ type AnalysisJobs struct {
 }
 
 type analysisInput struct {
-	Engine  string `json:"engine"`
-	Profile string `json:"profile"`
-	Color   string `json:"color"`
+	// Invalidate graph-only results even when the search profile is unchanged.
+	SummaryVersion int    `json:"summaryVersion,omitempty"`
+	Engine         string `json:"engine"`
+	Profile        string `json:"profile"`
+	Color          string `json:"color"`
+}
+
+// Only the graph is public during a blind review. Keep the summary in the
+// same revision and backup as its graph without creating practice moments.
+type analysisGraph struct {
+	GameID      string           `json:"gameId"`
+	Perspective string           `json:"perspective"`
+	Points      []analysis.Point `json:"points"`
+}
+
+type storedAnalysis struct {
+	analysisGraph
+	Summary *summaryData `json:"summary,omitempty"`
+}
+
+type summaryData struct {
+	Accuracy  analysis.Accuracy   `json:"accuracy"`
+	Strengths []analysis.Strength `json:"strengths"`
 }
 
 func NewAnalysisJobs(store *Store, games interface {
@@ -51,7 +71,7 @@ func (a *AnalysisJobs) Submit(ctx context.Context, manager *jobs.Manager, gameID
 	if err != nil {
 		return jobs.Job{}, &jobs.Failure{Code: "engine_unavailable", Message: "Stockfish could not start. Check its executable path.", Retryable: true}
 	}
-	input := analysisInput{Engine: version, Profile: a.profile.ID(), Color: *record.PlayerColor}
+	input := analysisInput{SummaryVersion: 1, Engine: version, Profile: a.profile.ID(), Color: *record.PlayerColor}
 	revision := analysisRevision(input)
 	_, existing, err := a.store.Analysis(ctx, gameID)
 	if err != nil && !errors.Is(err, ErrNotFound) {
@@ -96,11 +116,10 @@ func (a *AnalysisJobs) Run(ctx context.Context, job jobs.Job, reporter *jobs.Rep
 	if result.Engine != input.Engine || result.Profile != input.Profile {
 		return &jobs.Failure{Code: "analysis_profile_changed", Message: "The engine or analysis profile changed. Start a new analysis.", Retryable: true}
 	}
-	graph, err := json.Marshal(struct {
-		GameID      string           `json:"gameId"`
-		Perspective string           `json:"perspective"`
-		Points      []analysis.Point `json:"points"`
-	}{result.GameID, result.Perspective, result.Points})
+	graph, err := json.Marshal(storedAnalysis{
+		analysisGraph: analysisGraph{result.GameID, result.Perspective, result.Points},
+		Summary:       &summaryData{Accuracy: result.Accuracy, Strengths: result.Strengths},
+	})
 	if err != nil {
 		return err
 	}

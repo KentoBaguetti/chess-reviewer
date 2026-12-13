@@ -517,6 +517,7 @@ test("saved exercises are visible before they are due and can be played out", as
 });
 
 test("replay can start a full rated continuation from the selected ply", async (t) => {
+  let analyzed = false;
   const state = { id: "play-demo", gameId: game.id, startPly: 1, version: 0, playerColor: "white",
     playerRating: 1500, targetRating: 2100, engineRating: 2100, fen: game.moves[1].fen, line: [game.moves[1]], result: "*" };
   const page = await pageWithAPI(t, (path, request, respond) => {
@@ -527,6 +528,18 @@ test("replay can start a full rated continuation from the selected ply", async (
       assert.equal(source.ply, 1);
       return respond(state);
     }
+    if (path === "/api/v1/imports/pgn") {
+      const body = request.postDataJSON();
+      assert.equal(body.playerColor, "white");
+      assert.ok(body.pgn.includes(`[FEN "${game.moves[0].fen}"]`));
+      assert.ok(body.pgn.endsWith("1... e5 0-1"));
+      return respond({ gameId: "saved", existing: false });
+    }
+    if (path === "/api/v1/games/saved/analysis" && request.method() === "POST") {
+      analyzed = true;
+      return respond({ jobId: "analysis" }, 202);
+    }
+    if (path === "/api/v1/games/saved") return respond({ ...game, id: "saved" });
     if (path === "/api/v1/play/play-demo") return respond(state);
     if (path === "/api/v1/play/play-demo/turns") return respond({ ...state, version: 1, result: "0-1", endReason: "resignation" });
     return respond(fixtures.failed.error, 404);
@@ -538,6 +551,9 @@ test("replay can start a full rated continuation from the selected ply", async (
   await page.getByRole("button", { name: "e5, black pawn" }).waitFor();
   await page.getByRole("button", { name: "Resign" }).click();
   await page.getByText("You resigned.").waitFor();
+  await page.getByRole("button", { name: "Save and review" }).click();
+  await page.waitForURL(origin + "/games/saved");
+  assert.equal(analyzed, true);
 });
 
 test("restore forwards identical backup bytes and the token from the preview", async (t) => {

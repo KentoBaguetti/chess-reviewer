@@ -4,7 +4,8 @@ import type { Exercise, Moment, Review as ReviewData } from "../models";
 import { Link } from "../navigation";
 import { useResource } from "../resources";
 import { formatDueDate, PromptSession } from "./Prompt";
-import { EmptyState, ErrorNotice, LoadState } from "./States";
+import { ReviewSummary } from "./ReviewSummary";
+import { ErrorNotice, LoadState } from "./States";
 
 type MomentUpdate = Pick<Moment, "id"> & Partial<Moment>;
 
@@ -21,12 +22,14 @@ function ReviewSession({ review }: { review: ReviewData }) {
   const [state, setState] = useState(review);
   const [index, setIndex] = useState(Math.max(0, review.moments.findIndex((moment) => !moment.addressed)));
   const [advanced, setAdvanced] = useState(false);
+  const [showPositions, setShowPositions] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<unknown>();
   const current = state.moments[index];
   const remaining = state.moments.filter((moment) => !moment.addressed).length;
   const pending = updating || finishing;
+  const showSummary = !state.moments.length || (state.complete && !showPositions);
 
   function updateMoment(moment: MomentUpdate) {
     setState((previous) => ({
@@ -49,22 +52,27 @@ function ReviewSession({ review }: { review: ReviewData }) {
 
   return <>
     <div className="review-toolbar">
-      {state.moments.length > 0 && <label className="player-select">Position
+      {!showSummary && <label className="player-select">Position
         <select value={index} disabled={pending} onChange={(event) => { setAdvanced(true); setIndex(Number(event.target.value)); }}>
           {state.moments.map((moment, position) =>
             <option value={position} key={moment.id}>{position + 1} of {state.moments.length}{moment.addressed ? " · Reviewed" : ""}</option>)}
         </select>
       </label>}
       <div className="action-row">
-        {state.complete ? <span className="complete-mark" role="status">Review complete</span>
-          : <button type="button" className="primary" disabled={remaining > 0 || pending} onClick={() => { void finish(); }}>
+        {state.complete ? <>
+          <span className="complete-mark" role="status">Review complete</span>
+          {current && <button type="button" className="secondary" disabled={pending} onClick={() => {
+            setAdvanced(true);
+            setShowPositions(!showPositions);
+          }}>{showSummary ? "Review positions" : "Show summary"}</button>}
+        </> : <button type="button" className="primary" disabled={remaining > 0 || pending} onClick={() => { void finish(); }}>
             {finishing ? "Finishing…" : "Finish review"}
           </button>}
       </div>
     </div>
     {error !== undefined && <ErrorNotice error={error} />}
-    {!current && <EmptyState title="No positions to review"><p>Analysis found no decisions that met the review threshold.</p></EmptyState>}
-    {current && <ReviewPosition focusBoard={advanced} key={current.id} moment={current} onChange={updateMoment} pending={pending} onPending={setUpdating}
+    {showSummary ? <ReviewSummary gameId={state.gameId} /> :
+      <ReviewPosition focusBoard={advanced} key={current.id} moment={current} onChange={updateMoment} pending={pending} onPending={setUpdating}
       onNext={index + 1 < state.moments.length ? () => { setAdvanced(true); setIndex(index + 1); } : undefined} />}
   </>;
 }

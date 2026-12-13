@@ -780,3 +780,85 @@ test("board hints, right-click marks and arrows stay tied to the position", asyn
   assert.equal(await page.locator(".marked-square, .board-marks").count(), 0);
   await square("e6").locator(".legal-move").waitFor();
 });
+
+test("blind review unlocks a replayable summary only after finishing", async (t) => {
+  const path = `/api/v1/games/${game.id}/review`;
+  const moments = [{ id: "p1", promptId: "p1", ply: 0, addressed: true, attemptId: null,
+    skipReason: "known", exerciseId: null, theme: null, useful: null }];
+  let complete = false, summaries = 0;
+  const page = await pageWithAPI(t, (route, request, reply) => {
+    if (route === path) return reply({ gameId: game.id, complete, moments });
+    if (route === "/api/v1/prompts/p1") return reply(fixtures.blind);
+    if (route === path + "/complete") {
+      assert.equal(request.method(), "POST");
+      complete = true;
+      return reply({ gameId: game.id, complete, moments });
+    }
+    if (route === path + "/summary") {
+      summaries++;
+      return reply({ ...fixtures.reviewSummary, gameId: game.id });
+    }
+    return reply(fixtures.failed.error, 404);
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.goto(`${origin}/games/${game.id}/review`);
+  await button("Reveal answer").waitFor();
+  assert.equal(summaries, 0);
+  assert.equal(await page.getByText(/Great|Blunder|Re8#|Moves within tolerance/).count(), 0);
+  await button("Finish review").click();
+  await page.getByRole("heading", { name: "What went well" }).waitFor();
+  await page.getByRole("heading", { name: "What to improve" }).waitFor();
+  await page.getByText(/1 of 2 decisions/).waitFor();
+  await fits(page, "balanced-summary");
+  await button("2. Kf1 · Great").click();
+  const replay = page.getByRole("region", { name: "Decision replay" });
+  await replay.getByText("Before your move").waitFor();
+  await page.keyboard.press("ArrowRight");
+  await replay.getByText("Kf1 · 1 of 2").waitFor();
+  await button("Alternative").click();
+  await replay.getByText("Compare your move with this weaker alternative.").waitFor();
+  await replay.getByText("Before your move").waitFor();
+  await button("Next move").click();
+  await replay.getByText("Kh1 · 1 of 2").waitFor();
+  await page.keyboard.press("Escape");
+  await button("2. Kf1 · Great").waitFor();
+  assert.ok(await button("2. Kf1 · Great").evaluate((el) => el === document.activeElement));
+  await page.setViewportSize({ width: 360, height: 780 });
+  await fits(page, "balanced-mobile");
+  await button("1. Rd1 · Blunder").click();
+  await button("Alternative").click();
+  await replay.getByText("Stockfish recommends this stronger continuation.").waitFor();
+  await page.keyboard.press("End");
+  await replay.getByText("Re8# · 1 of 1").waitFor();
+  await fits(page, "balanced-replay");
+  await page.reload();
+  await button("Review positions").click();
+  await button("Show summary").click();
+  await button("2. Kf1 · Great").waitFor();
+});
+
+test("a quiet review retries summary loading and offers reanalysis for older games", async (t) => {
+  const path = `/api/v1/games/${game.id}/review`;
+  let count = 0;
+  const page = await pageWithAPI(t, (route, _request, reply) => {
+    if (route === path) return reply({ gameId: game.id, complete: false, moments: [] });
+    if (route === path + "/summary") {
+      if (++count === 1) return reply(fixtures.failed.error, 503);
+      return reply({ gameId: game.id, legacy: count > 2, accuracy: { within: 0, total: 0 }, strengths: [], improvements: [] });
+    }
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(`${origin}/games/${game.id}/review`);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByText("Unavailable", { exact: true }).waitFor();
+  assert.equal(await page.getByText("0 highlights").count(), 2);
+  await page.reload();
+  const reanalyze = page.getByRole("button", { name: "Reanalyze game" });
+  await reanalyze.waitFor();
+  const warning = page.locator("#reanalysis-effects");
+  assert.ok(await warning.isVisible());
+  assert.equal(await reanalyze.getAttribute("aria-describedby"), "reanalysis-effects");
+  assert.match(await warning.innerText(), /completion and confirmed themes.*stop counting.*Rapid progress and your weakness profile/);
+  assert.match(await warning.innerText(), /Saved exercises, due dates and practice history stay the same/);
+  assert.equal(await page.getByText("Moves within tolerance").count(), 0);
+});

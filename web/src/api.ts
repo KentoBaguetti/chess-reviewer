@@ -1,6 +1,6 @@
 import type {
   OpeningProgress, OpeningUpdate, OpeningGame, Analysis, Attempt, Color, Drill, DrillStart, DrillStep, DueOccurrence, ErrorBody, Exercise, Feedback, Game,
-  GamePage, Job, Moment, PlayGame, PlaySource, PlayTurn, PracticeSet, Prompt, RapidProgress, RestorePreview, Review, SavedExercise, Status,
+  GamePage, Job, Moment, PlayGame, PlaySource, PlayTurn, PracticeSet, Prompt, RapidProgress, RestorePreview, Review, ReviewSummary, SavedExercise, Status,
 } from "./models";
 import { fixtureRequest } from "./fixtures";
 
@@ -69,6 +69,7 @@ export const api = {
   analysis: (gameId: string, signal?: AbortSignal) =>
     request<Analysis>(`/games/${id(gameId)}/analysis`, { signal }),
   review: (gameId: string, signal?: AbortSignal) => request<Review>(`/games/${id(gameId)}/review`, { signal }),
+  reviewSummary: (gameId: string, signal?: AbortSignal) => request<ReviewSummary>(`/games/${id(gameId)}/review/summary`, { signal }),
   prompt: (promptId: string, signal?: AbortSignal) => request<Prompt>(`/prompts/${id(promptId)}`, { signal }),
   attempt: (promptId: string, data: Attempt) =>
     request<Feedback>(`/prompts/${id(promptId)}/attempts`, { method: "POST", data }),

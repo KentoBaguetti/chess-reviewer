@@ -211,7 +211,8 @@ func TestAnalysisJobRestartsFromPersistedCheckpoint(t *testing.T) {
 		t.Fatalf("cancelled job resumed with a different identity: %q and %q", jobID, resumed)
 	}
 	completed := waitForAnalysis(t, handler, jobRoute)
-	if completed.Completed != completed.Total || completed.Total != 6 {
+	// Five scanned positions, one verified mistake and one strength candidate.
+	if completed.Completed != completed.Total || completed.Total != 7 {
 		t.Fatalf("unexpected analysis progress: %+v", completed)
 	}
 	if count := evaluator.firstScans.Load(); count != 1 {

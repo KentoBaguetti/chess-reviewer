@@ -37,7 +37,7 @@ func DefaultProfile() Profile {
 }
 
 func (p Profile) ID() string {
-	return fmt.Sprintf("v1-d%d-d%d-pv%d-n%d-loss%g-tol%g", p.ScanDepth, p.VerifyDepth,
+	return fmt.Sprintf("v2-d%d-d%d-pv%d-n%d-loss%g-tol%g", p.ScanDepth, p.VerifyDepth,
 		p.MultiPV, p.CandidateLimit, p.LossThreshold, p.AlternativeTolerance)
 }
 
@@ -57,9 +57,10 @@ type Key struct {
 }
 
 type Checkpoint struct {
-	Score  engine.Score  `json:"score"`
-	Better []engine.Line `json:"better,omitempty"`
-	Played *engine.Line  `json:"played,omitempty"`
+	BestMove string        `json:"bestMove,omitempty"`
+	Score    engine.Score  `json:"score"`
+	Better   []engine.Line `json:"better,omitempty"`
+	Played   *engine.Line  `json:"played,omitempty"`
 }
 
 type Analyzer struct {
@@ -72,13 +73,14 @@ func New(evaluator Engine, profile Profile) *Analyzer {
 }
 
 type Result struct {
-	Accuracy    Accuracy `json:"accuracy"`
-	GameID      string   `json:"gameId"`
-	Engine      string   `json:"engine"`
-	Profile     string   `json:"profile"`
-	Perspective string   `json:"perspective"`
-	Points      []Point  `json:"points"`
-	Moments     []Moment `json:"moments"`
+	Accuracy    Accuracy   `json:"accuracy"`
+	GameID      string     `json:"gameId"`
+	Engine      string     `json:"engine"`
+	Profile     string     `json:"profile"`
+	Perspective string     `json:"perspective"`
+	Points      []Point    `json:"points"`
+	Moments     []Moment   `json:"moments"`
+	Strengths   []Strength `json:"strengths"`
 }
 
 type Point struct {
@@ -128,11 +130,12 @@ func (a *Analyzer) Analyze(ctx context.Context, record game.Game, store Checkpoi
 
 	result := Result{
 		GameID: record.ID, Engine: name, Profile: a.profile.ID(), Perspective: "white",
-		Points: make([]Point, 0, len(positions)), Moments: []Moment{},
+		Points: make([]Point, 0, len(positions)), Moments: []Moment{}, Strengths: []Strength{},
 	}
 	key := Key{GameID: record.ID, Profile: result.Profile, Engine: name}
 	scores := make([]engine.Score, len(positions))
-	total := len(positions) + min(a.profile.CandidateLimit, len(moves))
+	bestMoves := make([]string, len(positions))
+	total := len(positions) + min(a.profile.CandidateLimit+strengthBudget, len(moves))
 	progress := func(done int, phase string) {
 		if report != nil {
 			report(done, total, phase)
@@ -151,6 +154,7 @@ func (a *Analyzer) Analyze(ctx context.Context, record game.Game, store Checkpoi
 			return Result{}, fmt.Errorf("scan ply %d: %w", ply, err)
 		}
 		scores[ply] = checkpoint.Score
+		bestMoves[ply] = checkpoint.BestMove
 		score := checkpoint.Score
 		if position.board.Side() == "black" {
 			score = reverse(score)
@@ -169,7 +173,8 @@ func (a *Analyzer) Analyze(ctx context.Context, record game.Game, store Checkpoi
 	}
 	result.Accuracy = measureAccuracy(positions, scores, player, a.profile)
 	candidates := shortlist(positions, scores, player, a.profile)
-	total = len(positions) + len(candidates)
+	positives := strengthCandidates(positions, moves, scores, bestMoves, player, a.profile)
+	total = len(positions) + len(candidates) + len(positives)
 	progress(len(positions), "verifying")
 	for i, candidate := range candidates {
 		ply := candidate.ply
@@ -185,10 +190,27 @@ func (a *Analyzer) Analyze(ctx context.Context, record game.Game, store Checkpoi
 		}
 		progress(len(positions)+i+1, "verifying")
 	}
+	for i, ply := range positives {
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
+		key.Kind, key.Ply = "strength", ply
+		checkpoint, err := cached(ctx, store, key, func() (Checkpoint, error) {
+			return a.compareChoices(ctx, record.InitialFEN, moves[:ply], positions[ply], name)
+		})
+		if err != nil {
+			return Result{}, fmt.Errorf("compare choices at ply %d: %w", ply, err)
+		}
+		if strength, ok := a.strength(record.ID, record.InitialFEN, name, moves, positions[ply], ply, checkpoint.Better); ok {
+			result.Strengths = append(result.Strengths, strength)
+		}
+		progress(len(positions)+len(candidates)+i+1, "verifying")
+	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
 	result.Moments = distinctMoments(result.Moments)
+	result.Strengths = distinctStrengths(result.Strengths)
 	return result, nil
 }
 
@@ -254,7 +276,7 @@ func (a *Analyzer) scan(ctx context.Context, initialFEN string, history []string
 	if len(lines) == 0 || lines[0].Rank != 1 {
 		return Checkpoint{}, errors.New("engine did not supply a legal primary line")
 	}
-	return Checkpoint{Score: lines[0].Score}, nil
+	return Checkpoint{Score: lines[0].Score, BestMove: lines[0].Moves[0]}, nil
 }
 
 func (a *Analyzer) verify(ctx context.Context, initialFEN string, history []string, played string, root, child position, name string, interactive bool) (Checkpoint, error) {
@@ -355,13 +377,17 @@ func (a *Analyzer) moment(id, initialFEN, name string, moves []string, root posi
 	if !mateChange && loss < a.profile.LossThreshold {
 		return Moment{}, false
 	}
-	evidence := Evidence{
+	evidence := a.evidence(id, initialFEN, name, moves, root, ply, played, verified.Better)
+	return Moment{Ply: ply, Loss: loss, Evidence: evidence}, true
+}
+
+func (a *Analyzer) evidence(id, initialFEN, name string, moves []string, root position, ply int, played engine.Line, lines []engine.Line) Evidence {
+	return Evidence{
 		GameID: id, Ply: ply, InitialFEN: initialFEN, FEN: root.board.FEN(),
 		History: slices.Clone(moves[:ply]), Side: root.board.Side(), Perspective: "mover",
-		Engine: name, Profile: a.profile, Better: better, Played: played,
-		Alternatives: verified.Better[1:], GameLine: slices.Clone(moves[ply:min(ply+3, len(moves))]),
+		Engine: name, Profile: a.profile, Better: lines[0], Played: played,
+		Alternatives: lines[1:], GameLine: slices.Clone(moves[ply:min(ply+3, len(moves))]),
 	}
-	return Moment{Ply: ply, Loss: loss, Evidence: evidence}, true
 }
 
 type candidate struct {

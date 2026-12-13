@@ -154,14 +154,22 @@ func TestTerminalCheckmateIsScoredWithoutAnEngineSearch(t *testing.T) {
 	}
 	fixture := &testEngine{search: func(request engine.Request) []engine.Line {
 		mate := 1
-		return []engine.Line{{Rank: 1, Depth: request.Depth, Moves: []string{"e1e8"}, Score: engine.Score{Mate: &mate}}}
+		lines := []engine.Line{{Rank: 1, Depth: request.Depth, Moves: []string{"e1e8"}, Score: engine.Score{Mate: &mate}}}
+		if request.MultiPV > 1 {
+			lines = append(lines, scored(2, request.Depth, 1000, "g1f1"))
+		}
+		return lines
 	}}
 	result, err := New(fixture, DefaultProfile()).Analyze(context.Background(), record, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fixture.calls) != 1 || len(result.Moments) != 0 {
+	// The scan and comparison of alternatives both start before Re8#.
+	if len(fixture.calls) != 2 || len(fixture.calls[0].Moves) != 0 || len(fixture.calls[1].Moves) != 0 || len(result.Moments) != 0 {
 		t.Fatalf("terminal verification calls = %d, moments = %+v", len(fixture.calls), result.Moments)
+	}
+	if len(result.Strengths) != 1 || result.Strengths[0].Label != "Best" {
+		t.Fatalf("missed mate against an equally winning estimate: %+v", result.Strengths)
 	}
 	point := result.Points[1]
 	if point.Mate == nil || *point.Mate != 0 || point.ExpectedScore == nil || *point.ExpectedScore != 1 {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
+import { variationPositions } from "../src/chess.ts";
 import { chromium } from "playwright-core";
 
 const origin = "http://127.0.0.1:8787";
@@ -801,9 +802,21 @@ test("blind review unlocks a replayable summary only after finishing", async (t)
   const path = `/api/v1/games/${game.id}/review`;
   const moments = [{ id: "p1", promptId: "p1", ply: 0, addressed: true, attemptId: null,
     skipReason: "known", exerciseId: null, theme: null, useful: null }];
-  let complete = false, summaries = 0;
+  const initialFen = fixtures.reviewSummary.improvements[0].fen;
+  const line = ["e1d1", "g7g6", "g1f1", "h7h5"];
+  const positions = variationPositions(initialFen, line);
+  const moves = line.map((uci, i) => ({ ply: i + 1, uci, san: ["Rd1", "g6", "Kf1", "h5"][i], fen: positions[i + 1] }));
+  const points = [null, -90, 0, 35, 120].map((centipawns, ply) =>
+    ({ ply, centipawns, mate: ply === 0 ? 1 : null, expectedScore: null }));
+  let complete = false, summaries = 0, writes = 0;
   const page = await pageWithAPI(t, (route, request, reply) => {
+    if (request.method() !== "GET") writes++;
     if (route === path) return reply({ gameId: game.id, complete, moments });
+    if (route === "/api/v1/games/" + game.id || route === "/api/v1/games/" + game.id + "/analysis") {
+      assert.ok(complete);
+      return reply(route.endsWith("/analysis") ? { points } : { ...game, initialFen, moves });
+    }
+    if (route === "/api/v1/legal-moves") return reply(["e1e8", "e1d1", "e1e2"]);
     if (route === "/api/v1/prompts/p1") return reply(fixtures.blind);
     if (route === path + "/complete") {
       assert.equal(request.method(), "POST");
@@ -826,7 +839,50 @@ test("blind review unlocks a replayable summary only after finishing", async (t)
   await page.getByRole("heading", { name: "What to improve" }).waitFor();
   await page.getByText(/1 of 2 decisions/).waitFor();
   await fits(page, "balanced-summary");
+  const bar = page.locator(".evaluation-bar");
+  const back = page.getByRole("button", { name: /Back to summary/ });
+  await button("Review full game").click();
+  await bar.getByText("+M1").waitFor();
+  await button("Next move").click();
+  await page.getByRole("heading", { name: "1. Rd1" }).waitFor();
+  await button("Next key moment").click();
+  await page.getByText("Key moment 2 of 2").waitFor();
+  await page.keyboard.press("ArrowLeft");
+  await page.getByRole("heading", { name: "1... g6" }).waitFor();
+  await page.keyboard.press("Shift+ArrowRight");
+  await bar.getByText("+0.35").waitFor();
+  await page.locator(".score-canvas").click();
+  assert.equal(await page.locator(".guide-notation [aria-current]").innerText(), "g6");
+  await button("h5").click();
+  await bar.getByText("+1.20").waitFor();
+  await button("Flip board").click();
+  await button("Previous key moment").click();
+  await page.getByRole("img", { name: "Chessboard, black at bottom" }).waitFor();
+  await fits(page, "guided-review");
+  await back.click();
+  await button("First key moment").click();
+  await bar.getByText("-0.90").waitFor();
+  await button("Retry position").click();
+  assert.equal(await bar.count(), 0);
+  await button("Hint").click();
+  await page.getByText("Look for a move with your rook.").waitFor();
+  await button("Another hint").click();
+  await page.getByText("Start from e1.").waitFor();
+  await button("e1, white rook").click();
+  await button("d2, empty").click();
+  await page.getByText("That move isn’t legal. Try again.").waitFor();
+  await button("e1, white rook").click();
+  await button("e8, empty").click();
+  await page.getByText("You found the recommended move.").waitFor();
+  await button("Try again").click();
+  await button("Reveal move").click();
+  await page.getByText("Stockfish recommends", { exact: true }).waitFor();
+  await button("Return to game").click();
+  assert.equal(writes, 1);
+  await bar.getByText("-0.90").waitFor();
+  await back.click();
   await button("2. Kf1 · Great").click();
+  await button("Compare lines").click();
   const replay = page.getByRole("region", { name: "Decision replay" });
   await replay.getByText("Before your move").waitFor();
   await page.keyboard.press("ArrowRight");
@@ -837,17 +893,24 @@ test("blind review unlocks a replayable summary only after finishing", async (t)
   await button("Next move").click();
   await replay.getByText("Kh1 · 1 of 2").waitFor();
   await page.keyboard.press("Escape");
+  await back.waitFor();
+  await page.keyboard.press("Escape");
   await button("2. Kf1 · Great").waitFor();
   assert.ok(await button("2. Kf1 · Great").evaluate((el) => el === document.activeElement));
   await page.setViewportSize({ width: 360, height: 780 });
   await fits(page, "balanced-mobile");
   await button("1. Rd1 · Blunder").click();
+  await bar.getByText("-0.90").waitFor();
+  await fits(page, "guided-mobile");
+  await button("Compare lines").click();
   await button("Alternative").click();
   await replay.getByText("Stockfish recommends this stronger continuation.").waitFor();
   await page.keyboard.press("End");
   await replay.getByText("Re8# · 1 of 1").waitFor();
   await fits(page, "balanced-replay");
   await page.reload();
+  await bar.getByText("-0.90").waitFor();
+  await back.click();
   await button("Review positions").click();
   await button("Show summary").click();
   await button("2. Kf1 · Great").waitFor();
@@ -857,6 +920,9 @@ test("a quiet review retries summary loading and offers reanalysis for older gam
   const path = `/api/v1/games/${game.id}/review`;
   let count = 0;
   const page = await pageWithAPI(t, (route, _request, reply) => {
+    if (route === "/api/v1/games/" + game.id) return reply({ ...game, initialFen: game.moves[0].fen,
+      moves: [{ ...game.moves[1], ply: 1 }], playerColor: "black" });
+    if (route === "/api/v1/games/" + game.id + "/analysis") return reply({ points: [] });
     if (route === path) return reply({ gameId: game.id, complete: false, moments: [] });
     if (route === path + "/summary") {
       if (++count === 1) return reply(fixtures.failed.error, 503);
@@ -868,6 +934,11 @@ test("a quiet review retries summary loading and offers reanalysis for older gam
   await page.getByRole("button", { name: "Try again" }).click();
   await page.getByText("Unavailable", { exact: true }).waitFor();
   assert.equal(await page.getByText("0 highlights").count(), 2);
+  await page.getByRole("button", { name: "Review full game" }).click();
+  await page.getByRole("button", { name: "Next move" }).click();
+  await page.getByRole("heading", { name: "1... e5" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /key moment/ }).count(), 0);
+  await page.getByRole("button", { name: /Back to summary/ }).click();
   await page.reload();
   const reanalyze = page.getByRole("button", { name: "Reanalyze game" });
   await reanalyze.waitFor();
@@ -877,4 +948,34 @@ test("a quiet review retries summary loading and offers reanalysis for older gam
   assert.match(await warning.innerText(), /completion and confirmed themes.*stop counting.*Rapid progress and your weakness profile/);
   assert.match(await warning.innerText(), /Saved exercises, due dates and practice history stay the same/);
   assert.equal(await page.getByText("Moves within tolerance").count(), 0);
+});
+
+test("replay evaluation follows the position and board orientation only when enabled", async (t) => {
+  const path = "/api/v1/games/" + game.id;
+  let reads = 0;
+  const page = await pageWithAPI(t, (route, _request, reply) => {
+    if (route === path) return reply({ ...game, reviewStatus: "complete" });
+    if (route === path + "/analysis") {
+      reads++;
+      return reply({ points: [0, 125, -125].map((centipawns, ply) => ({ ply, centipawns, mate: null, expectedScore: null })) });
+    }
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/games/" + game.id);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await button("Show evaluation").waitFor();
+  assert.equal(reads, 0);
+  await button("Show evaluation").click();
+  const bar = page.locator(".evaluation-bar");
+  await bar.getByText("0.00").waitFor();
+  await page.locator(".score-chart select").selectOption("1");
+  await bar.getByText("+1.25").waitFor();
+  await button("Flip board").click();
+  assert.equal(await bar.getAttribute("data-orientation"), "black");
+  await button("Final position").click();
+  await bar.getByText("-1.25").waitFor();
+  assert.equal(await bar.getAttribute("data-side"), "black");
+  await fits(page, "replay-evaluation");
+  await button("Hide evaluation").click();
+  assert.equal(await bar.count(), 0);
 });

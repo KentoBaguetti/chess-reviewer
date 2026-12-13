@@ -1,18 +1,33 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import type { ReactNode } from "react";
 import { api } from "../api";
 import { ApiError } from "../errors";
-import type { Game, ScorePoint } from "../models";
+import { barLabel, scoreLabel, whiteShare } from "../evaluation";
+import type { Analysis, Color, Game, ScorePoint } from "../models";
 import { Link } from "../navigation";
 import { useResource } from "../resources";
+import type { Resource } from "../resources";
 import { activeJob, JobStatus, useJob } from "./Jobs";
 import { ErrorNotice, Loading } from "./States";
 
-export function AnalysisPanel({ game, ply, onSelect }: { game: Game; ply: number; onSelect: (ply: number) => void }) {
+import "./Evaluation.css";
+
+interface GraphNavigation {
+  ply: number;
+  onSelect: (ply: number) => void;
+}
+
+interface PanelProps extends GraphNavigation {
+  game: Game;
+  analysis?: Resource<Analysis | undefined>;
+  onToggle: (visible: boolean) => void;
+}
+
+export function AnalysisPanel({ game, ply, onSelect, analysis, onToggle }: PanelProps) {
   const recent = useResource(api.jobs, game.id);
   const [id, setId] = useState<string>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [exploring, setExploring] = useState(false);
   const initial = recent.value?.items.find((job) => job.kind === "analysis" && job.gameId === game.id);
   const job = useJob(id ?? initial?.id);
   const now = job.value ?? (id ? undefined : initial);
@@ -23,6 +38,7 @@ export function AnalysisPanel({ game, ply, onSelect }: { game: Game; ply: number
     setError(undefined);
     try {
       const { jobId } = await api.startAnalysis(game.id);
+      onToggle(false);
       setId(jobId);
       job.reload();
     } catch (problem) {
@@ -56,8 +72,8 @@ export function AnalysisPanel({ game, ply, onSelect }: { game: Game; ply: number
         </button>}
         {(now?.state === "completed" || game.reviewStatus !== "unreviewed") && <>
           <Link className="primary" href={`/games/${encodeURIComponent(game.id)}/review`}>Open review</Link>
-          <button className="secondary" type="button" aria-expanded={exploring} onClick={() => setExploring(!exploring)}>
-            {exploring ? "Hide evaluation" : "Show evaluation"}
+          <button className="secondary" type="button" aria-expanded={!!analysis} onClick={() => onToggle(!analysis)}>
+            {analysis ? "Hide evaluation" : "Show evaluation"}
           </button>
         </>}
       </div>
@@ -65,98 +81,83 @@ export function AnalysisPanel({ game, ply, onSelect }: { game: Game; ply: number
       {now && <JobStatus job={now} pending={pending} onCancel={() => { void cancel(); }} />}
       {error !== undefined && <ErrorNotice error={error} />}
       {job.error !== undefined && <ErrorNotice error={job.error} retry={job.reload} />}
-      {exploring && <GameGraph game={game} ply={ply} onSelect={onSelect} />}
+      {analysis && <GameGraph analysis={analysis} ply={ply} onSelect={onSelect} />}
     </div>
   </section>;
 }
 
-function GameGraph({ game, ply, onSelect }: { game: Game; ply: number; onSelect: (ply: number) => void }) {
-  const analysis = useResource((signal) => api.analysis(game.id, signal), game.id);
+function GameGraph({ analysis, ply, onSelect }: GraphNavigation & { analysis: Resource<Analysis | undefined> }) {
   if (analysis.error) {
     return analysis.error instanceof ApiError && analysis.error.status === 404
       ? <p className="muted">Evaluation will appear after analysis completes.</p>
       : <ErrorNotice error={analysis.error} retry={analysis.reload} />;
   }
   if (!analysis.value) return <Loading text="Loading evaluation…" />;
-  if (!analysis.value.points.length) return <p className="muted">This game has no evaluated positions.</p>;
-  return <ScoreChart points={analysis.value.points} ply={ply} onSelect={onSelect} />;
+  return <EvaluationGraph points={analysis.value.points} ply={ply} onSelect={onSelect} />;
 }
 
-function scoreValue(point: ScorePoint): number | null {
-  if (point.mate !== null) return Math.sign(point.mate) || 1;
-  if (point.centipawns !== null) return Math.tanh(point.centipawns / 400);
-  if (point.expectedScore !== null) return point.expectedScore * 2 - 1;
-  return null;
+export function EvaluatedBoard({ children, point, orientation }: {
+  children: ReactNode; point: ScorePoint | undefined; orientation: Color;
+}) {
+  const share = point ? whiteShare(point) : null;
+  const label = point ? scoreLabel(point) : "Score unavailable";
+  const side = share === null ? "unknown" : share >= .5 ? "white" : "black";
+  const description = point?.mate != null || share === null ? label : `${label} from White’s perspective`;
+  return <div className="evaluated-board">
+    <div className="evaluation-bar" role="img" aria-label={`Evaluation: ${description}`} title={description}
+      data-side={side} data-orientation={orientation}>
+      {share !== null && <div className="evaluation-white" style={{ height: `${share * 100}%` }} />}
+      <span>{point ? barLabel(point) : "—"}</span>
+    </div>
+    {children}
+  </div>;
 }
 
-function scoreLabel(point: ScorePoint) {
-  if (point.mate !== null) return point.mate === 0 ? "Checkmate" : `${point.mate > 0 ? "White" : "Black"} mate in ${Math.abs(point.mate)}`;
-  if (point.centipawns !== null) return new Intl.NumberFormat(undefined, { signDisplay: "exceptZero", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(point.centipawns / 100);
-  if (point.expectedScore !== null) return `${Math.round(point.expectedScore * 100)}% expected score`;
-  return "Score unavailable";
-}
-
-export function ScoreChart({ points, ply, onSelect }: { points: ScorePoint[]; ply: number; onSelect: (ply: number) => void }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const largestPly = Math.max(1, points.at(-1)?.ply ?? 0);
+// Place each sample at the center of its own column, leaving gaps for
+// unavailable scores rather than drawing an invented move between them.
+export function EvaluationGraph({ points, ply, onSelect }: GraphNavigation & { points: ScorePoint[] }) {
+  if (!points.length) return <p className="muted">This game has no evaluated positions.</p>;
+  const columns = points[points.length - 1].ply + 1;
   const selected = points.find((point) => point.ply === ply);
-
-  useEffect(() => {
-    const element = canvas.current;
-    const context = element?.getContext("2d");
-    if (!element || !context) return;
-    const draw = () => {
-      const { width, height } = element.getBoundingClientRect();
-      const density = window.devicePixelRatio || 1;
-      element.width = width * density;
-      element.height = height * density;
-      context.setTransform(density, 0, 0, density, 0, 0);
-      const x = (position: number) => 6 + (width - 12) * position / largestPly;
-      const y = (value: number) => height / 2 - (height / 2 - 6) * value;
-      context.strokeStyle = "#95a3aa";
-      context.beginPath();
-      context.moveTo(0, height / 2);
-      context.lineTo(width, height / 2);
-      context.stroke();
-      context.strokeStyle = "#254e68";
-      context.lineWidth = 2;
-      let drawLine = false;
-      context.beginPath();
-      for (const point of points) {
-        const value = scoreValue(point);
-        if (value === null) {
-          drawLine = false;
-        } else if (drawLine) {
-          context.lineTo(x(point.ply), y(value));
-        } else {
-          context.moveTo(x(point.ply), y(value));
-          drawLine = true;
-        }
-      }
-      context.stroke();
-      for (const point of points) {
-        const value = scoreValue(point);
-        if (value === null || (point.ply !== ply && point.mate === null)) continue;
-        context.fillStyle = point.mate === null ? "#254e68" : "#8c402c";
-        context.beginPath();
-        context.arc(x(point.ply), y(value), point.ply === ply ? 4 : 2.5, 0, Math.PI * 2);
-        context.fill();
-      }
-    };
-    const observer = new ResizeObserver(draw);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [points, ply, largestPly]);
+  const value = selected ? whiteShare(selected) : null;
+  const regions: { start: number; path: string }[] = [];
+  let start = 0;
+  let line = "";
+  for (const [i, point] of points.entries()) {
+    const share = whiteShare(point);
+    if (share === null) continue;
+    const y = 100 - share * 100;
+    if (!line) {
+      start = point.ply;
+      line = `M${start} ${y}`;
+    }
+    line += ` L${point.ply + .5} ${y}`;
+    const next = points[i + 1];
+    if (!next || next.ply !== point.ply + 1 || whiteShare(next) === null) {
+      regions.push({ start, path: line + ` H${point.ply + 1}` });
+      line = "";
+    }
+  }
 
   return <div className="score-chart">
     <p className="muted">Evaluation from White’s perspective</p>
-    <canvas ref={canvas} className="score-canvas" role="img" aria-label="Evaluation chart. Select a position below."
+    <div className="score-canvas" role="img" aria-label="Evaluation chart. Select a position below."
       onClick={(event) => {
         const bounds = event.currentTarget.getBoundingClientRect();
-        const target = (event.clientX - bounds.left - 6) * largestPly / (bounds.width - 12);
-        const closest = points.reduce((best, point) => Math.abs(point.ply - target) < Math.abs(best.ply - target) ? point : best);
-        onSelect(closest.ply);
-      }} />
+        const target = Math.min(columns - 1, Math.floor((event.clientX - bounds.left) * columns / bounds.width));
+        onSelect(Math.max(0, target));
+      }}>
+      <svg viewBox={`0 0 ${columns} 100`} preserveAspectRatio="none">
+        {regions.map(({ path, start }) => <g key={start}>
+          <path d={`${path} V0 H${start} Z`} fill="#191f26" />
+          <path d={`${path} V100 H${start} Z`} fill="white" />
+        </g>)}
+        <path d={`M0 50 H${columns}`} stroke="#82919d" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+      </svg>
+      {ply >= 0 && ply < columns && <span className="score-cursor" style={{ left: `calc(${(ply + .5) * 100 / columns}% - 1.5px)` }}>
+        {value !== null && <i style={{ top: `${100 - value * 100}%` }} />}
+      </span>}
+    </div>
     <label className="player-select">Position
       <select value={selected?.ply ?? ""} onChange={(event) => onSelect(Number(event.target.value))}>
         <option value="" disabled>Not evaluated</option>

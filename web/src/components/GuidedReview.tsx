@@ -7,6 +7,7 @@ import type { Color, Game, Highlight, ReviewSummary, ScorePoint } from "../model
 import { useResource } from "../resources";
 import { Board } from "./Board";
 import { EvaluatedBoard, EvaluationGraph } from "./Evaluation";
+import { ReviewRetry } from "./ReviewRetry";
 import { ErrorNotice, LoadState } from "./States";
 import "./GuidedReview.css";
 
@@ -34,7 +35,7 @@ export function GuidedReview(props: GuideProps) {
 function Timeline({ game, summary, events, ply: requested, points, onSelect, onBack }:
   GuideProps & { game: Game; points: ScorePoint[] }) {
   const [flipped, setFlipped] = useState(false);
-  const [mode, setMode] = useState<"game" | "compare">("game");
+  const [mode, setMode] = useState<"game" | "compare" | "retry">("game");
   const orientation = game.playerColor ?? "white";
   const bottom = flipped ? opposite(orientation) : orientation;
   const last = game.moves.length;
@@ -79,6 +80,7 @@ function Timeline({ game, summary, events, ply: requested, points, onSelect, onB
   }
 
   const resume = () => setMode("game");
+  if (current && mode === "retry") return <ReviewRetry item={current} orientation={bottom} onBack={resume} />;
   if (current && mode === "compare") return <DecisionReplay item={current} orientation={bottom}
     isStrength={Boolean(strength)} onBack={resume} />;
 
@@ -129,6 +131,7 @@ function Timeline({ game, summary, events, ply: requested, points, onSelect, onB
           </div>
           {current && <div className="action-row">
             <button type="button" className="secondary" onClick={() => setMode("compare")}>Compare lines</button>
+            {!strength && <button type="button" className="primary" onClick={() => setMode("retry")}>Retry position</button>}
           </div>}
         </section>
         <div className="guide-notation" ref={history} role="group" aria-label="Move list">

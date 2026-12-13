@@ -792,13 +792,15 @@ test("blind review unlocks a replayable summary only after finishing", async (t)
   const moves = line.map((uci, i) => ({ ply: i + 1, uci, san: ["Rd1", "g6", "Kf1", "h5"][i], fen: positions[i + 1] }));
   const points = [null, -90, 0, 35, 120].map((centipawns, ply) =>
     ({ ply, centipawns, mate: ply === 0 ? 1 : null, expectedScore: null }));
-  let complete = false, summaries = 0;
+  let complete = false, summaries = 0, writes = 0;
   const page = await pageWithAPI(t, (route, request, reply) => {
+    if (request.method() !== "GET") writes++;
     if (route === path) return reply({ gameId: game.id, complete, moments });
     if (route === "/api/v1/games/" + game.id || route === "/api/v1/games/" + game.id + "/analysis") {
       assert.ok(complete);
       return reply(route.endsWith("/analysis") ? { points } : { ...game, initialFen, moves });
     }
+    if (route === "/api/v1/legal-moves") return reply(["e1e8", "e1d1", "e1e2"]);
     if (route === "/api/v1/prompts/p1") return reply(fixtures.blind);
     if (route === path + "/complete") {
       assert.equal(request.method(), "POST");
@@ -843,6 +845,24 @@ test("blind review unlocks a replayable summary only after finishing", async (t)
   await fits(page, "guided-review");
   await back.click();
   await button("First key moment").click();
+  await bar.getByText("-0.90").waitFor();
+  await button("Retry position").click();
+  assert.equal(await bar.count(), 0);
+  await button("Hint").click();
+  await page.getByText("Look for a move with your rook.").waitFor();
+  await button("Another hint").click();
+  await page.getByText("Start from e1.").waitFor();
+  await button("e1, white rook").click();
+  await button("d2, empty").click();
+  await page.getByText("That move isn’t legal. Try again.").waitFor();
+  await button("e1, white rook").click();
+  await button("e8, empty").click();
+  await page.getByText("You found the recommended move.").waitFor();
+  await button("Try again").click();
+  await button("Reveal move").click();
+  await page.getByText("Stockfish recommends", { exact: true }).waitFor();
+  await button("Return to game").click();
+  assert.equal(writes, 1);
   await bar.getByText("-0.90").waitFor();
   await back.click();
   await button("2. Kf1 · Great").click();

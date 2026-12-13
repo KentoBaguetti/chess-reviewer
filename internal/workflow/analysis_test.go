@@ -309,3 +309,77 @@ func TestAnalysisColorChangesBeforeSave(t *testing.T) {
 		}
 	}
 }
+
+type upgradeEngine struct {
+	analysisTestEngine
+	probes   atomic.Int32
+	searches atomic.Int32
+}
+
+func (e *upgradeEngine) Probe(ctx context.Context) (string, error) {
+	e.probes.Add(1)
+	return e.analysisTestEngine.Probe(ctx)
+}
+
+func (e *upgradeEngine) Search(ctx context.Context, request engine.Request) (engine.Result, error) {
+	e.searches.Add(1)
+	return e.analysisTestEngine.Search(ctx, request)
+}
+
+func TestAnalysisUpgradeRejectsStaleJobsBeforeEngineWork(t *testing.T) {
+	for _, state := range []string{"queued", "running"} {
+		t.Run(state, func(t *testing.T) {
+			dir := t.TempDir()
+			e := &upgradeEngine{}
+			h, stop := openAnalysisTestServer(t, dir, e)
+			gameID := importAnalysisFixture(t, h)
+			stop()
+
+			// Persist the previous release's input and job key before startup recovery.
+			const input = `{"engine":"M2 fixture engine","profile":"v1-d10-d14-pv3-n12-loss0.1-tol0.03","color":"white"}`
+			db, err := sqlite.Open(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			completed := 0
+			if state == "running" {
+				completed = 1
+			}
+			_, err = db.DB().ExecContext(t.Context(), `INSERT INTO jobs
+				(id,kind,job_key,game_id,state,completed,input_json,created_at,updated_at)
+				VALUES ('old','analysis',?,?,?,?,?,'2026-12-12','2026-12-12')`,
+				gameID+"\n"+input, gameID, state, completed, input)
+			if closeErr := db.Close(); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			h, _ = openAnalysisTestServer(t, dir, e)
+			deadline := time.After(5 * time.Second)
+			for {
+				j := analysisRequest[jobs.Job](t, h, "GET", "/jobs/old", nil, 200)
+				if j.State != "queued" && j.State != "running" {
+					if j.State != "failed" || j.Error == nil || j.Error.Code != "analysis_profile_changed" ||
+						j.Error.Retryable || j.Completed != completed || e.probes.Load() != 0 || e.searches.Load() != 0 {
+						t.Fatalf("stale job: %+v, error %+v, probes %d, searches %d", j, j.Error, e.probes.Load(), e.searches.Load())
+					}
+					break
+				}
+				select {
+				case <-deadline:
+					t.Fatalf("stale job stuck in %s", j.State)
+				case <-time.After(5 * time.Millisecond):
+				}
+			}
+			route := "/games/" + gameID + "/analysis"
+			analysisRequest[map[string]any](t, h, "GET", route, nil, 404)
+			id := startAnalysisRequest(t, h, route)
+			if id == "old" {
+				t.Fatal("new analysis reused the stale job")
+			}
+			waitForAnalysis(t, h, "/jobs/"+id)
+		})
+	}
+}

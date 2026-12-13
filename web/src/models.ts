@@ -94,6 +94,26 @@ export interface Review {
   moments: Moment[];
 }
 
+export interface Highlight {
+  ply: number;
+  fen: string;
+  side: Color;
+  label: "Great" | "Best" | "Excellent" | "Inaccuracy" | "Mistake" | "Blunder";
+  explanation: string;
+  playedLine: string[];
+  playedSAN: string[];
+  alternativeLine: string[];
+  alternativeSAN: string[];
+}
+
+export interface ReviewSummary {
+  gameId: string;
+  legacy: boolean;
+  accuracy: { within: number; total: number };
+  strengths: Highlight[];
+  improvements: Highlight[];
+}
+
 export interface Prompt {
   id: string;
   fen: string;

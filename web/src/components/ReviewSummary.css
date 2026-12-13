@@ -1,0 +1,47 @@
+.review-accuracy {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .4rem 1.2rem;
+  padding-block: .45rem 1rem;
+}
+.review-accuracy strong { font-size: 1.35rem; color: var(--accent); }
+.review-accuracy details { color: var(--muted); font-size: .92rem; }
+.review-accuracy details[open] { flex-basis: 100%; max-width: 70ch; }
+.review-accuracy summary { cursor: pointer; color: var(--accent); }
+.review-accuracy details p { margin-top: .4rem; }
+.decision-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: clamp(1.2rem, 4vw, 3rem);
+}
+.review-strengths { --verdict: #245740; }
+.review-improvements { --verdict: #8c402c; }
+.decision-columns h2, .review-decision b { color: var(--verdict); }
+.decision-columns p { padding-block: 1rem; }
+.review-decision {
+  display: grid;
+  grid-template-columns: 2.6rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .7rem;
+  padding: 1rem .35rem;
+  width: 100%;
+  background: transparent;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.review-decision:hover, .review-decision:focus-visible { background: var(--surface); }
+.review-decision .piece { width: 100%; height: auto; }
+.review-decision strong { font-size: 1.18rem; margin-right: .4rem; }
+.review-decision span span { display: block; margin-top: .3rem; font-size: .93rem; line-height: 1.45; }
+.review-decision > span:last-child { align-self: center; color: var(--accent); font-size: 1.5rem; }
+.decision-replay > .text-button { margin-bottom: .8rem; }
+.decision-replay h2 { font-size: 1.35rem; }
+.decision-replay p { margin-block: .7rem 1rem; max-width: 60ch; }
+.decision-controls, .decision-line { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin-top: .75rem; }
+.decision-controls { justify-content: space-between; }
+.decision-controls [aria-disabled="true"] { opacity: .52; cursor: default; }
+.decision-line button { border: none; border-radius: .3rem; background: var(--surface); min-height: 2.4rem; padding: .4rem .6rem; }
+.decision-line button:hover { background: #dce7ef; }
+.decision-line button[aria-current] { color: white; background: var(--accent); }

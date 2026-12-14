@@ -745,7 +745,7 @@ async function fits(page, name) {
     const problems = [];
     if (document.documentElement.scrollWidth > innerWidth) problems.push("page overflow");
     const groups = [
-      ".header-inner", ".site-header nav", ".library", ".library-filters", ".game-row",
+      ".header-inner", ".site-header nav", ".library", ".active-filters", ".library-filters", ".game-row",
       ".section-heading", ".action-row", ".review-toolbar", ".replay-layout", ".replay-controls",
       ".prompt-session", ".variations", ".variation-controls", ".settings-layout", ".restore-preview dl",
       ".theme-row", ".theme-row dl", ".pagination", ".promotion-options",
@@ -787,6 +787,9 @@ test("filters apply together and reset pagination across the library", async (t)
   await page.goto(origin + "/games");
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await page.getByText("21–21 of 21").waitFor();
+  const filters = page.locator(".filter-panel summary");
+  assert.equal(await page.getByLabel("My color").isVisible(), false);
+  await filters.click();
   await page.getByLabel("My color").selectOption("white");
   await page.getByLabel("Review", { exact: true }).selectOption("complete");
   await page.getByLabel("Result", { exact: true }).selectOption("win");
@@ -802,7 +805,16 @@ test("filters apply together and reset pagination across the library", async (t)
   await fits(page, "library");
   await page.setViewportSize({ width: 320, height: 720 });
   await fits(page, "library-small");
+  await filters.click();
+  assert.equal(await page.getByLabel("My color").isVisible(), false);
+  await fits(page, "library-collapsed");
+  const removed = page.waitForRequest(req => req.url().includes("reviewStatus=complete") && !req.url().includes("playerColor"));
+  await page.getByRole("button", { name: "Remove White" }).click();
+  await removed;
+  assert.equal(await page.getByRole("button", { name: "Remove Win" }).isVisible(), true);
   await page.getByRole("button", { name: "Clear filters" }).click();
+  assert.equal(await page.getByRole("group", { name: "Active filters" }).count(), 0);
+  await filters.click();
   assert.equal(await page.getByLabel("My color").inputValue(), "");
 });
 

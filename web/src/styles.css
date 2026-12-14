@@ -613,6 +613,24 @@ button.square.grabbable:active { cursor: grabbing; }
 .weakness-profile { margin-bottom: 2rem; max-width: 58rem; }
 .plan-themes { display: flex; flex-wrap: wrap; gap: .65rem 1.25rem; margin: 1rem 0; }
 .plan-themes strong { color: var(--accent); margin-right: .2rem; }
+.filter-panel summary {
+  cursor: pointer;
+  padding-block: .8rem;
+  color: var(--accent);
+  font-size: .9rem;
+  font-weight: 650;
+}
+.active-filters { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding-bottom: .65rem; }
+.active-filters button:not(.text-button) {
+  color: var(--ink);
+  background: var(--highlight);
+  border: 1px solid transparent;
+  padding: .38rem .65rem;
+  border-radius: .4rem;
+  font-size: .85rem;
+}
+.active-filters button:not(.text-button):hover { border-color: var(--accent); }
+.active-filters span { margin-left: .35rem; }
 .library-filters {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -622,10 +640,9 @@ button.square.grabbable:active { cursor: grabbing; }
 }
 .library-filters label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; min-width: 0; font-size: .83rem; font-weight: 650; color: var(--muted); }
 .library-filters :is(input, select) { width: 100%; min-width: 0; font-weight: 500; color: var(--ink); }
-.library-filters button { min-height: 2.5rem; }
 @container (max-width: 31rem) {
   .library-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .library-filters label:first-child, .library-filters button { grid-column: 1 / -1; }
+  .library-filters label:first-child { grid-column: 1 / -1; }
   .library-filters input[type="date"] { padding-inline: .25rem; }
   .game-row { gap: .55rem; }
 }

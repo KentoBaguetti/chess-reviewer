@@ -554,15 +554,18 @@ test("saved exercises are visible before they are due and can be played out", as
   const goal = { kind: "mate", moves: 2 };
   const view = { id: "drill1", version: 0, fen, goal, line: [] };
   let completedUndos = 0;
+  const attempts = [];
+  const steps = [];
   const page = await pageWithAPI(t, (path, request, respond) => {
     if (path === "/api/v1/practice/due") return respond({ items: [] });
     if (path === "/api/v1/exercises") return respond({ items: [
       { id: "e1", momentId: "p1", gameId: "g1", white: "River", black: "Alder", ply: 0, dueDate: "2026-12-11" },
     ] });
     if (path === "/api/v1/prompts/p1") return respond({ ...fixtures.blind, fen, actions: ["move", "reveal", "play_out"] });
-    if (path === "/api/v1/prompts/p1/attempts") return respond({
-      code: "engine_unavailable", message: "The engine stopped. Retry the move.", retryable: true,
-    }, 503);
+    if (path === "/api/v1/prompts/p1/attempts") {
+      attempts.push(request.postDataJSON());
+      return respond({ code: "engine_unavailable", message: "The engine stopped. Retry the move.", retryable: true }, 503);
+    }
     if (path === "/api/v1/prompts/p1/drills") {
       const input = request.postDataJSON();
       assert.equal(input.mode, "retry");
@@ -575,6 +578,10 @@ test("saved exercises are visible before they are due and can be played out", as
     if (path === "/api/v1/prompts/p1/drills/drill1/steps") {
       const input = request.postDataJSON();
       const first = { ply: 1, uci: "f1g2", san: "Qg2", fen: "7k/8/5K2/8/8/8/6Q1/8 b - - 1 1" };
+      if (input.version === 0) {
+        steps.push(input);
+        if (steps.length === 1) return respond({ code: "unavailable", message: "Retry this step.", retryable: true }, 503);
+      }
       if (input.action === "undo") {
         if (input.version === 1) return respond({ ...view, version: 2, undoCount: 1 });
         assert.equal(input.version, 4);
@@ -604,7 +611,12 @@ test("saved exercises are visible before they are due and can be played out", as
   await page.getByText("Deliver mate in 2 moves").waitFor();
   await page.getByRole("button", { name: "f1, white queen" }).click();
   await page.getByRole("button", { name: "g2, empty" }).click();
+  await page.getByText("Retry this step.").waitFor();
+  await page.getByRole("button", { name: "Try again" }).click();
   await page.getByRole("button", { name: "h7, black king" }).waitFor();
+  assert.equal(steps.length, 2);
+  assert.ok(steps[0].requestId);
+  assert.deepEqual(steps[1], steps[0]);
   assert.equal(await page.getByRole("region", { name: "Attempt feedback" }).count(), 0);
   await page.getByRole("button", { name: "Undo last turn" }).click();
   await page.getByRole("button", { name: "f1, white queen" }).waitFor();
@@ -625,6 +637,11 @@ test("saved exercises are visible before they are due and can be played out", as
   await page.getByRole("button", { name: "f1, white queen" }).click();
   await page.getByRole("button", { name: "g2, empty" }).click();
   await page.getByText("The engine stopped. Retry the move.").waitFor();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByText("The engine stopped. Retry the move.").waitFor();
+  assert.equal(attempts.length, 2);
+  assert.ok(attempts[0].requestId);
+  assert.deepEqual(attempts[1], attempts[0]);
   await page.getByRole("button", { name: "Back to graded attempt" }).click();
   assert.ok(await page.getByRole("button", { name: "Retry position" }).isEnabled());
   await page.getByRole("button", { name: "Undo last turn" }).click();

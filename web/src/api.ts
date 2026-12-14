@@ -94,7 +94,8 @@ export const api = {
     request<Review>(`/games/${id(gameId)}/review/complete`, { method: "POST", data: {} }),
   saveExercise: (momentId: string) => request<Exercise>("/exercises", { method: "POST", data: { momentId } }),
   exercises: (signal?: AbortSignal) => request<{ items: SavedExercise[] }>("/exercises", { signal }),
-  progress: (signal?: AbortSignal) => request<RapidProgress>("/progress/rapid", { signal }),
+  progress: (signal: AbortSignal, baselineEnd?: string) =>
+    request<RapidProgress>("/progress/rapid" + (baselineEnd ? "?baselineEnd=" + id(baselineEnd) : ""), { signal }),
   saveSettings: (data: { timezone: string; username: string | null }) =>
     request<Status>("/settings", { method: "PATCH", data }),
   previewRestore: (raw: string) =>

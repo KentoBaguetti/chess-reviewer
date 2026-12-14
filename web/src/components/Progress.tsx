@@ -3,6 +3,7 @@ import { api } from "../api";
 import type { RatingPoint, RapidProgress, RapidWindow, ThemeCount, WeaknessExample, WeaknessProfile } from "../models";
 import { Link } from "../navigation";
 import { useResource } from "../resources";
+import { RapidPilot, readPilot } from "./RapidPilot";
 import { EmptyState, LoadState } from "./States";
 
 const RatingPlot = lazy(() => import("./RatingPlot"));
@@ -10,12 +11,16 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 export function Progress() {
   const training = useResource(api.practiceSet, "weaknesses");
-  const progress = useResource(api.progress, "rapid");
+  const [focus, setFocus] = useState(readPilot);
+  const anchor = focus?.games[0];
+  const progress = useResource(signal => api.progress(signal, anchor), anchor ?? "");
   return <>
     <div className="page-heading"><h1>Progress</h1></div>
+    <LoadState resource={progress}>{report => <>
+      <RapidPilot report={report} focus={focus} onChange={setFocus} />
+      <RapidReport report={report} />
+    </>}</LoadState>
     <LoadState resource={training}>{({ profile }) => profile ? <Weaknesses profile={profile} /> : null}</LoadState>
-    <div className="page-heading"><h2>Rated Chess.com Rapid</h2></div>
-    <LoadState resource={progress}>{(report) => <RapidReport report={report} />}</LoadState>
   </>;
 }
 
@@ -91,11 +96,9 @@ function RapidReport({ report }: { report: RapidProgress }) {
   const themes = [...new Set([...recent.themes, ...previous.themes].map(({ theme }) => theme))].sort();
   const ratingByGame = new Map(ratings.map((point) => [point.gameId, point]));
   return <div className="progress-layout">
-    <section className="report-cover">
-      <div><span>Recent reviews</span><strong>{recent.reviewedCount} / {recent.gameCount}</strong></div>
-      <div><span>Previous reviews</span><strong>{previous.reviewedCount} / {previous.gameCount}</strong></div>
-      <div><span>First-try practice</span><strong>{firstTry.total ? `${firstTry.correct} / ${firstTry.total}` : "Unavailable"}</strong></div>
-    </section>
+    <header className="section-heading"><h2>Rated Chess.com Rapid</h2>
+      <span>First-try practice across all games · {firstTry.total ? `${firstTry.correct} / ${firstTry.total}` : "No attempts yet"}</span>
+    </header>
     {Boolean(report.excludedMetadataCount) && <p className="notice">
       {report.excludedMetadataCount} Chess.com {report.excludedMetadataCount === 1 ? "game was" : "games were"} left out because date, time control, or rated status was unavailable.
     </p>}
@@ -116,7 +119,7 @@ function RapidReport({ report }: { report: RapidProgress }) {
       </>}
     </section>
     <section aria-labelledby="themes-heading" className="report-section">
-      <header className="section-heading"><h2 id="themes-heading">Recurring themes</h2></header>
+      <header className="section-heading"><h2 id="themes-heading">Recurring themes · Rolling groups</h2></header>
       <div className="report-windows">
         <WindowCoverage label="Recent" value={recent} />
         <WindowCoverage label="Previous" value={previous} />
@@ -136,7 +139,7 @@ function RapidReport({ report }: { report: RapidProgress }) {
 
 function WindowCoverage({ label, value }: { label: string; value: RapidWindow }) {
   return <p><strong>{label} window</strong>
-    <span>{value.gameCount} of 10 games{value.gameCount < 10 ? " · Incomplete" : ""}</span>
+    <span>{value.gameCount} of 10 games · {value.reviewedCount} reviewed{value.gameCount < 10 ? " · Incomplete" : ""}</span>
     {value.missingRatingCount > 0 && <span>{value.missingRatingCount} without a rating</span>}
   </p>;
 }

@@ -129,15 +129,24 @@ func TestIncompleteEvidence(t *testing.T) {
 	}
 }
 
-// Characterize known gaps pending rule changes. Keep the material checks
-// when correcting the expected labels and miss flags below.
-func TestKnownCaptureAndPromotionGaps(t *testing.T) {
+func TestCaptureAndPromotion(t *testing.T) {
 	for _, tc := range []struct {
 		name, fen, best, played string
 		gain                    int
+		miss                    bool
+		themes                  []string
 	}{
-		{"en passant", "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2", "e5d6", "e1f1", 1},
-		{"quiet promotion", "4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8q", "e1f1", 8},
+		{"en passant", "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2", "e5d6", "e1f1", 1, true, []string{"Missed capture"}},
+		{"black en passant", "4k3/8/8/8/3Pp3/8/8/4K3 b - d3 0 2", "e4d3", "e8f8", 1, true, []string{"Missed capture"}},
+		{"en passant recaptured", "4k3/2p5/8/3pP3/8/8/8/4K3 w - d6 0 2", "e5d6 c7d6", "e1f1", 0, false, nil},
+		{"same pawn taken normally", "4k3/8/2p5/3pP3/8/8/8/3QK3 w - d6 0 2", "e5d6", "d1d5 c6d5", 1, false, []string{"Unfavorable exchange"}},
+		{"quiet promotion", "4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8q", "e1f1", 8, true, []string{"Missed promotion"}},
+		{"underpromotion", "4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8n", "e1f1", 2, true, []string{"Missed promotion"}},
+		{"capture promotion", "1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7b8q", "e1f1", 13, true, []string{"Missed capture", "Missed promotion"}},
+		{"promotion recaptured", "1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8q b8a8", "e1f1", -1, false, nil},
+		{"capture survives but promotion does not", "1rk5/P7/8/8/8/8/8/4K3 w - - 0 1", "a7b8q c8b8", "e1f1", 4, true, []string{"Missed capture"}},
+		{"same pawn promoted differently", "4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8q", "a7a8n", 8, false, nil},
+		{"same rook captured with wrong attacker", "4k3/8/2p5/3r4/4P3/8/8/3QK3 w - - 0 1", "e4d5 c6d5", "d1d5 c6d5", 4, false, []string{"Unfavorable exchange"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := evidence(tc.fen, tc.best, tc.played)
@@ -149,15 +158,9 @@ func TestKnownCaptureAndPromotionGaps(t *testing.T) {
 			if !ok || line.gain != tc.gain {
 				t.Fatalf("valid %t gain %d, want %d", ok, line.gain, tc.gain)
 			}
-			// TODO: classify the missed opportunity even on an empty destination.
-			checkResult(t, e, "Blunder", .4, false)
+			checkResult(t, e, "Blunder", .4, tc.miss, tc.themes...)
 		})
 	}
-	t.Run("same rook captured with wrong attacker", func(t *testing.T) {
-		e := evidence("4k3/8/2p5/3r4/4P3/8/8/3QK3 w - - 0 1", "e4d5 c6d5", "d1d5 c6d5")
-		// TODO: keep only Unfavorable exchange and clear Miss.
-		checkResult(t, e, "Blunder", .4, true, "Missed capture", "Unfavorable exchange")
-	})
 }
 
 func TestNoPatternWithoutReply(t *testing.T) {

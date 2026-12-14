@@ -1,5 +1,4 @@
 import { useState } from "react";
-import type { KeyboardEvent } from "react";
 import { api } from "../api";
 import { formatTimeControl, moveGroups, opposite } from "../chess";
 import type { Color, Game } from "../models";
@@ -7,6 +6,7 @@ import { Link } from "../navigation";
 import { useResource } from "../resources";
 import { AnalysisPanel, EvaluatedBoard } from "./Evaluation";
 import { Board } from "./Board";
+import { GameSteps, moveShortcuts } from "./MoveNavigation";
 import { ErrorNotice, LoadState } from "./States";
 import { playHref } from "./Play";
 
@@ -33,7 +33,8 @@ export function Replay({ game: baseGame, initialPly, existing }: { game: Game; i
   const [savingColor, setSavingColor] = useState(false);
   const current = game.moves[ply - 1];
   const next = game.moves[ply];
-  const orientation = flipped ? opposite(game.playerColor ?? "white") : game.playerColor ?? "white";
+  const player = game.playerColor ?? "white";
+  const orientation = flipped ? opposite(player) : player;
   const groups = moveGroups(game.moves, game.initialFen);
 
   function goTo(requestedPly: number) {
@@ -60,16 +61,7 @@ export function Replay({ game: baseGame, initialPly, existing }: { game: Game; i
     }
   }
 
-  function navigateReplay(event: KeyboardEvent) {
-    const target = event.target as HTMLElement;
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || target.closest("select, input, textarea")) return;
-    const position = event.key === "ArrowLeft" ? ply - 1 : event.key === "ArrowRight" ? ply + 1
-      : event.key === "Home" ? 0 : event.key === "End" ? game.moves.length : undefined;
-    if (position !== undefined) {
-      event.preventDefault();
-      goTo(position);
-    }
-  }
+  const navigateReplay = moveShortcuts({ ply, last: game.moves.length, goTo });
 
   const board = <Board fen={current?.fen ?? game.initialFen} orientation={orientation} lastMove={current?.uci} ply={ply}
     onMove={(played) => {
@@ -120,10 +112,7 @@ export function Replay({ game: baseGame, initialPly, existing }: { game: Game; i
             </tr>)}</tbody>
           </table>}
         <div className="replay-controls">
-          <button className="secondary" type="button" title="First position (Home)" aria-label="First position" disabled={ply === 0} onClick={() => goTo(0)}>⏮</button>
-          <button className="secondary" type="button" title="Previous move (←)" aria-label="Previous move" disabled={ply === 0} onClick={() => goTo(ply - 1)}>←</button>
-          <button className="secondary" type="button" title="Next move (→)" aria-label="Next move" disabled={!next} onClick={() => goTo(ply + 1)}>→</button>
-          <button className="secondary" type="button" title="Final position (End)" aria-label="Final position" disabled={!next} onClick={() => goTo(game.moves.length)}>⏭</button>
+          <GameSteps ply={ply} last={game.moves.length} goTo={goTo} />
           <button className="secondary flip" type="button" onClick={() => setFlipped(!flipped)}>Flip board</button>
         </div>
       </aside><AnalysisPanel game={game} ply={ply} onSelect={goTo}

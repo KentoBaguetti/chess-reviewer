@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Color } from "../models";
 import { Board } from "./Board";
+import { LineMoves } from "./MoveNavigation";
 import { ErrorNotice } from "./States";
 import "./ExplorePosition.css";
 
@@ -65,10 +66,7 @@ export function ExplorePosition({ initial, orientation, decision, onBack }: Prop
           : `${white ? "White" : "Black"} to move. Play either side as the line develops.`}</p>
         {error !== undefined && <ErrorNotice error={error} />}
         {last && <>
-          <div className="decision-line" aria-label="Variation" role="group">
-            {line.map((step, i) => <button key={i} type="button" aria-current={step === last ? "step" : undefined}
-              onClick={() => rewind(i + 1)}>{step.san}</button>)}
-          </div>
+          <LineMoves label="Variation" moves={line.map((step) => step.san)} ply={line.length} goTo={rewind} />
           <h3>Expected score for {white ? "Black" : "White"}</h3>
           <dl className="explore-scores">
             <div><dt>Your line · {last.san}</dt><dd>{Math.round(last.score * 100)}%</dd></div>

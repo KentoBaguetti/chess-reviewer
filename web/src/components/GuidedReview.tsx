@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
 import { api } from "../api";
 import { moveGroups, opposite, variationPositions } from "../chess";
 import { scoreLabel } from "../evaluation";
 import type { Color, Game, Highlight, ReviewSummary, ScorePoint } from "../models";
 import { useResource } from "../resources";
 import { Board } from "./Board";
+import { GameSteps, LineMoves, MoveSteps, moveShortcuts } from "./MoveNavigation";
 import { EvaluatedBoard, EvaluationGraph } from "./Evaluation";
 import { MoveVerdict } from "./MoveVerdict";
 import { ExplorePosition } from "./ExplorePosition";
@@ -69,17 +69,10 @@ function Timeline({ game, summary, events, ply: requested, points, onSelect, onB
     onSelect(Math.max(0, Math.min(last, position)));
   }
 
-  function navigate(event: KeyboardEvent) {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented ||
-      (event.target as HTMLElement).closest("select, input, textarea")) return;
-    if (event.key === "Escape") onBack();
-    else if (event.key === "Home") goTo(0);
-    else if (event.key === "End") goTo(last);
-    else if (event.key === "ArrowLeft") goTo(event.shiftKey ? (previous ? previous.ply + 1 : ply) : ply - 1);
-    else if (event.key === "ArrowRight") goTo(event.shiftKey ? (next ? next.ply + 1 : ply) : ply + 1);
-    else return;
-    event.preventDefault();
-  }
+  const navigate = moveShortcuts({
+    ply, last, goTo, onBack,
+    jumps: { previous: previous ? previous.ply + 1 : ply, next: next ? next.ply + 1 : ply },
+  });
 
   const resume = () => setMode("game");
   if (mode === "explore") return <ExplorePosition initial={current?.fen ?? fen} orientation={bottom}
@@ -100,14 +93,7 @@ function Timeline({ game, summary, events, ply: requested, points, onSelect, onB
           <Board fen={fen} orientation={bottom} lastMove={move?.uci} verdict={current?.label} ply={ply} />
         </EvaluatedBoard>
         <div className="guide-steps" role="group" aria-label="Game navigation">
-          <button type="button" className="secondary" aria-label="First position" title="First position (Home)"
-            aria-disabled={!ply} onClick={() => goTo(0)}>⏮</button>
-          <button type="button" className="secondary" aria-label="Previous move" title="Previous move (←)"
-            aria-disabled={!ply} onClick={() => goTo(ply - 1)}>←</button>
-          <button type="button" className="secondary" aria-label="Next move" title="Next move (→)"
-            aria-disabled={ply === last} onClick={() => goTo(ply + 1)}>→</button>
-          <button type="button" className="secondary" aria-label="Final position" title="Final position (End)"
-            aria-disabled={ply === last} onClick={() => goTo(last)}>⏭</button>
+          <GameSteps ply={ply} last={last} goTo={goTo} keepFocus />
           <button type="button" className="text-button" onClick={() => setFlipped(!flipped)}>Flip board</button>
         </div>
         {events.length > 0 && <div className="guide-jumps">
@@ -185,16 +171,8 @@ function DecisionReplay({ item, isStrength, orientation, onBack }: { item: Highl
   function goTo(step: number) {
     setIndex(Math.max(0, Math.min(final, step)));
   }
-  function navigateLine(event: KeyboardEvent) {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-    if (event.key === "ArrowLeft") goTo(index - 1);
-    else if (event.key === "ArrowRight") goTo(index + 1);
-    else if (event.key === "Home") goTo(0);
-    else if (event.key === "End") goTo(final);
-    else if (event.key === "Escape") onBack();
-    else return;
-    event.preventDefault();
-  }
+
+  const navigateLine = moveShortcuts({ ply: index, last: final, goTo, onBack, allowFromInputs: true });
 
   return <section className="decision-replay" aria-label="Decision replay" onKeyDown={navigateLine}>
     <button type="button" className="text-button" autoFocus onClick={onBack}><span aria-hidden="true">‹ </span>Return to game</button>
@@ -202,11 +180,9 @@ function DecisionReplay({ item, isStrength, orientation, onBack }: { item: Highl
       <div data-guide={nextMove ? guide : undefined}>
         <Board fen={positions[index]} orientation={orientation} lastMove={moves[index - 1]} ply={index} guideMove={nextMove} />
         <div className="decision-controls">
-          <button type="button" className="secondary" aria-label="Previous move" title="Previous move (←)"
-            aria-disabled={index === 0} onClick={() => goTo(index - 1)}>←</button>
-          <span aria-live="polite">{index ? `${san[index - 1]} · ${index} of ${final}` : "Before your move"}</span>
-          <button type="button" className="secondary" aria-label="Next move" title="Next move (→)"
-            aria-disabled={index === final} onClick={() => goTo(index + 1)}>→</button>
+          <MoveSteps ply={index} last={final} goTo={goTo} keepFocus>
+            <span aria-live="polite">{index ? `${san[index - 1]} · ${index} of ${final}` : "Before your move"}</span>
+          </MoveSteps>
         </div>
       </div>
       <div>
@@ -217,10 +193,7 @@ function DecisionReplay({ item, isStrength, orientation, onBack }: { item: Highl
             <button type="button" key={label} className="secondary toggle" aria-pressed={alternative === Boolean(line)}
               onClick={() => { setAlternative(Boolean(line)); setIndex(0); }}>{label}</button>)}
         </div>
-        <div className="decision-line" role="group" aria-label="Line moves">
-          {san.slice(0, final).map((move, i) => <button type="button" key={i}
-            aria-current={index === i + 1 ? "step" : undefined} onClick={() => goTo(i + 1)}>{move}</button>)}
-        </div>
+        <LineMoves label="Line moves" moves={san.slice(0, final)} ply={index} goTo={goTo} />
         <div className="decision-guide">
           <label><input type="checkbox" checked={showArrow} onChange={(event) => setShowArrow(event.target.checked)} />
             Show next move</label>

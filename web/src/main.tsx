@@ -29,6 +29,29 @@ function routeId(match: RegExpMatchArray | null) {
   }
 }
 
+function Appearance() {
+  function change(value: string) {
+    const root = document.documentElement;
+    if (value === "system") delete root.dataset.theme;
+    else root.dataset.theme = value;
+    try {
+      if (value === "system") localStorage.removeItem("chesslab.theme");
+      else localStorage.setItem("chesslab.theme", value);
+    } catch {
+      // Keep the choice for the current page when storage is unavailable.
+    }
+  }
+
+  return <label className="appearance">Theme
+    <select defaultValue={document.documentElement.dataset.theme ?? "system"}
+      onChange={(event) => change(event.target.value)}>
+      <option value="system">System</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </label>;
+}
+
 function App() {
   const location = useLocation();
   const [path, query] = location.split("?");
@@ -68,6 +91,7 @@ function App() {
             <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" aria-hidden="true"><path d={icon} /></svg>
             {name}
           </Link>)}</nav>
+        <Appearance />
         <div className="connection" title="Chess Lab service">
           <span className={`connection-dot ${status.value ? "online" : ""}`} aria-hidden="true" />
           {status.value?.version === "fixtures" ? "Fixture mode" : status.value ? "Local service" : status.loading ? "Connecting" : "Service offline"}

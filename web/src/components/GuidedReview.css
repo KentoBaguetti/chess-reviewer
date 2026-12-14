@@ -27,7 +27,7 @@
 .guide-jumps button { padding-inline: .3rem; }
 .guide-board [aria-disabled=true] { opacity: .5; cursor: default; }
 .guide-notes { background: var(--surface); border: 1px solid var(--line); border-radius: .45rem; overflow: hidden; }
-.guide-notes section { padding: 1rem; min-height: 13.5rem; background: color-mix(in srgb, var(--wash, white) 58%, white); }
+.guide-notes section { padding: 1rem; min-height: 13.5rem; background: color-mix(in srgb, var(--wash, var(--surface)) 58%, var(--surface)); }
 .guide-move h2 { font-size: 1.35rem; }
 .guide-move .move-verdict { font-size: 1.12rem; }
 .guide-context, .guide-change { color: var(--muted); font-size: .88rem; }
@@ -42,7 +42,7 @@
   font-variant-numeric: tabular-nums;
 }
 .guide-notation > div { display: grid; grid-template-columns: 2.8rem 1fr 1fr; align-items: stretch; }
-.guide-notation > div:nth-child(odd) { background: #f3f6f8; }
+.guide-notation > div:nth-child(odd) { background: light-dark(#f3f6f8, #2b3239); }
 .guide-notation > div > span { align-self: center; text-align: center; color: var(--muted); font-size: .87rem; }
 .guide-notation button {
   display: flex;
@@ -55,14 +55,14 @@
   font-weight: 650;
   outline-offset: -3px;
 }
-.guide-notation button:hover { background: #dce7ef; }
-.guide-notation button[data-verdict] { background: color-mix(in srgb, var(--wash) 48%, white); }
+.guide-notation button:hover { background: var(--highlight); }
+.guide-notation button[data-verdict] { background: color-mix(in srgb, var(--wash) 48%, var(--surface)); }
 .guide-notation button[data-verdict]:hover:not([aria-current]) { background: var(--wash); }
 .guide-notation .move-verdict { margin-left: auto; font-size: .81rem; }
 .guide-notation .move-mark { font-size: .82rem; }
-.guide-notation button[aria-current] { background: var(--tone, var(--ink)); color: white; }
-.guide-notation button[aria-current] .move-verdict { color: white; }
-.guide-notation button[aria-current] .move-mark { background: white; color: var(--tone); }
+.guide-notation button[aria-current] { background: var(--tone, var(--ink)); color: var(--on-accent); }
+.guide-notation button[aria-current] .move-verdict { color: inherit; }
+.guide-notation button[aria-current] .move-mark { background: var(--on-accent); color: var(--tone); }
 .guide-notes .score-chart { margin: 0; padding: .9rem 1rem; }
 @media (max-width: 790px) {
   .guide-layout { grid-template-columns: minmax(0, 1fr); max-width: 36rem; margin: auto; }

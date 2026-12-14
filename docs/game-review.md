@@ -4,10 +4,11 @@ Import a PGN or a game from the public Chess.com archive. You can replay the mov
 
 ## Review a game
 
-1. Try a move at each turning point before seeing the engine line. You can also reveal the answer or skip the position.
-2. Compare your original move with the engine suggestion. Confirm a useful theme or add your own.
-3. Choose **Finish review** to see the summary. Games with no turning points go straight to the summary.
-4. In guided review, use **Compare lines** to see where the continuations differ or **Retry position** to try again. Save positions you want to [practice later](practice.md).
+Choose **Open review** on the replay screen to see highlights immediately. Select **Review full game** to start at move one or **First key moment** to jump to the earliest highlight. **Compare lines** explores the continuations. **Retry position** lets you try again without a grade.
+
+Choose **Practice first** if you want to find the moves before seeing Stockfish’s answers. Try a move, reveal the answer or skip a position. Confirm a useful theme or add your own. Save positions you want to [practice later](practice.md).
+
+You can switch to **View game review** with positions remaining, then return with **Practice positions**. Viewing the game leaves those positions and your grades unchanged. **Finish review** records completion once all positions are addressed. Games without turning points go straight to the summary.
 
 To play beyond the suggested line, start a game against Stockfish from a replay or practice position. You can save the resulting game and analyze it too.
 

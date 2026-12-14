@@ -39,7 +39,9 @@ Optionally add a scope such as `[frontend]`, `[backend]`, or `[engine]` after th
 
 ### PR descriptions and vault records
 
-When a connected Obsidian vault is accessible, mirror the PR's agenda, completion state, commits, validation, and follow-up in its vault progress record. Otherwise, use the PR description as the record and follow the same PR and commit rules.
+Always include the full review record in the GitHub PR description, even when an Obsidian vault is available. After the prefixed opening line, include sections for context and branches, agenda and completion, commits, validation, and limits, risks, and follow-up. Keep the description current as work progresses.
+
+When a connected Obsidian vault is accessible, mirror the same information in its progress record. Reviewers should be able to assess the PR without opening the vault.
 
 - **Context and branches.** Explain the concrete problem and resulting behavior so a reviewer can understand it without the conversation. Name the source and target branches. When keeping a vault record, also include the PR title, URL or number, current status, and the coding agent's prompt or goal with secrets omitted. Update the goal if the scope changes.
 - **Agenda and completion.** Combine intended changes and acceptance checks in a checklist. Check implemented or verified items with a short explanation and relevant commit or file references. Leave pending browser and integration checks, blockers, and deferred work unchecked. Track implementation and verification separately.

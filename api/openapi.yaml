@@ -790,6 +790,11 @@ paths:
     get:
       summary: Compare disjoint batches of rated Chess.com Rapid games
       parameters:
+      - name: baselineEnd
+        in: query
+        description: ID of the newest baseline game. Includes a pilot comparison if this game is eligible.
+        schema:
+          type: string
       - name: window
         in: query
         schema:
@@ -1792,6 +1797,11 @@ components:
       type: object
       additionalProperties: false
       properties:
+        gameIds:
+          type: array
+          description: All games in the window, newest first, including unfinished reviews.
+          items:
+            type: string
         gameCount:
           type: integer
           minimum: 0
@@ -1814,6 +1824,14 @@ components:
       type: object
       additionalProperties: false
       properties:
+        pilot:
+          type: object
+          required: [baseline, followUp]
+          properties:
+            baseline:
+              "$ref": "#/components/schemas/RapidWindow"
+            followUp:
+              "$ref": "#/components/schemas/RapidWindow"
         ratings:
           type: array
           items:

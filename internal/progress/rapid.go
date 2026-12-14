@@ -30,6 +30,7 @@ type ThemeCount struct {
 }
 
 type Window struct {
+	GameIDs            []string     `json:"gameIds"`
 	GameCount          int          `json:"gameCount"`
 	ReviewedCount      int          `json:"reviewedCount"`
 	MissingRatingCount int          `json:"missingRatingCount"`
@@ -41,7 +42,13 @@ type Accuracy struct {
 	Total   int `json:"total"`
 }
 
+type Pilot struct {
+	Baseline Window `json:"baseline"`
+	FollowUp Window `json:"followUp"`
+}
+
 type Report struct {
+	Pilot                 *Pilot        `json:"pilot,omitempty"`
 	Ratings               []RatingPoint `json:"ratings"`
 	Recent                Window        `json:"recent"`
 	Previous              Window        `json:"previous"`
@@ -49,7 +56,7 @@ type Report struct {
 	ExcludedMetadataCount int           `json:"excludedMetadataCount"`
 }
 
-func Rapid(games []Game, windowSize int, firstTry Accuracy) Report {
+func Rapid(games []Game, windowSize int, firstTry Accuracy, baselineEnd string) Report {
 	report := Report{Ratings: []RatingPoint{}, FirstTry: firstTry}
 	eligible := make([]Game, 0, len(games))
 	for _, game := range games {
@@ -85,13 +92,26 @@ func Rapid(games []Game, windowSize int, firstTry Accuracy) Report {
 	end := split + min(windowSize, len(eligible)-split)
 	report.Recent = summarize(eligible[:split])
 	report.Previous = summarize(eligible[split:end])
+	// The newest baseline game anchors both groups even after the rolling windows move on.
+	if baselineEnd != "" {
+		for i, game := range eligible {
+			if game.ID == baselineEnd {
+				report.Pilot = &Pilot{
+					Baseline: summarize(eligible[i:min(i+windowSize, len(eligible))]),
+					FollowUp: summarize(eligible[max(0, i-windowSize):i]),
+				}
+				break
+			}
+		}
+	}
 	return report
 }
 
 func summarize(games []Game) Window {
-	window := Window{GameCount: len(games), Themes: []ThemeCount{}}
+	window := Window{GameIDs: []string{}, GameCount: len(games), Themes: []ThemeCount{}}
 	themes := make(map[string][]string)
 	for _, game := range games {
+		window.GameIDs = append(window.GameIDs, game.ID)
 		if game.Rating == nil {
 			window.MissingRatingCount++
 		}

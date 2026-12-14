@@ -52,7 +52,7 @@ test("theme follows the system until overridden and restores the choice on reloa
     return reply(fixtures.failed.error, 404);
   });
   await page.emulateMedia({ colorScheme: "dark" });
-  await page.goto(origin);
+  await page.goto(origin + "/games");
   const theme = page.getByRole("combobox", { name: "Theme", exact: true });
   const background = () => page.locator("html").evaluate((el) => getComputedStyle(el).backgroundColor);
   assert.equal(await theme.inputValue(), "system");
@@ -126,7 +126,7 @@ test("PGN import opens replay, preserves the selected position on refresh and fl
   });
 
   await page.addInitScript(() => localStorage.setItem("chesslab.lastRefresh", "invalid"));
-  await page.goto(origin);
+  await page.goto(origin + "/games");
   await page.getByText("No saved games").waitFor();
   await page.getByLabel("Game notation").fill(pgn);
   await page.getByRole("button", { name: "Import game", exact: true }).click();
@@ -784,7 +784,7 @@ test("filters apply together and reset pagination across the library", async (t)
     }
     return reply(fixtures.failed.error, 404);
   });
-  await page.goto(origin);
+  await page.goto(origin + "/games");
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await page.getByText("21–21 of 21").waitFor();
   await page.getByLabel("My color").selectOption("white");
@@ -1221,4 +1221,35 @@ test("explore a review decision, follow a reply and replace a move without gradi
   assert.deepEqual(searches, [{ fen: initialFen, move: "e1e2" }, { fen: initialFen, move: "e1d1" },
     { fen: afterRook, move: "g7g6" }, { fen: initialFen, move: "e1e8" }]);
   assert.deepEqual(writes, []);
+});
+
+test("Home prioritizes import, due exercises, daily practice and unfinished reviews", async (t) => {
+  let empty = true, due = true;
+  const page = await pageWithAPI(t, (path, request, reply) => {
+    if (path === "/api/v1/games") {
+      const filtered = new URL(request.url()).searchParams.get("reviewStatus");
+      return reply(empty ? fixtures.emptyGames : { total: 1, items: [{ ...game, reviewStatus: filtered || "in_progress" }] });
+    }
+    if (path === "/api/v1/practice/due") return reply({ items: due ? [{}] : [] });
+    if (path === "/api/v1/practice/set") return reply({ items: [{}], daily: { completed: 1, items: [{}] },
+      profile: { games: 8, rows: [{ theme: "Knight fork", games: 3, examples: [{ gameId: "abc", ply: 5, severity: "Blunder" }] }] } });
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin);
+  await page.getByRole("link", { name: "Import a game" }).click();
+  await page.getByText("No saved games").waitFor();
+  empty = false;
+  await page.getByRole("link", { name: "Home" }).click();
+  await page.getByText("1 exercise due").waitFor();
+  assert.equal(await page.getByText("Resume").locator("..").getAttribute("href"), "/games/browser-demo/review");
+  assert.equal(await page.getByText("Blunder · Move 3").getAttribute("href"), "/games/abc?ply=5");
+  await fits(page, "home");
+  await page.setViewportSize({ width: 320, height: 720 });
+  await fits(page, "home-small");
+  assert.equal(await page.locator(".site-header nav a").evaluateAll(links => new Set(links.map(link => link.offsetTop)).size), 1);
+  due = false;
+  await page.reload();
+  await page.getByText("1 of 2 positions complete").waitFor();
+  await page.getByText("Open daily plan").click();
+  await page.getByRole("heading", { name: "Today’s plan" }).waitFor();
 });

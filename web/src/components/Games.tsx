@@ -88,15 +88,15 @@ export function Games() {
   );
 }
 
-function GameRow({ game }: { game: GameSummary }) {
+export function GameRow({ game, resume = false }: { game: GameSummary; resume?: boolean }) {
   return <li>
-    <Link className="game-row" href={`/games/${encodeURIComponent(game.id)}`}>
+    <Link className="game-row" href={`/games/${encodeURIComponent(game.id)}${resume ? "/review" : ""}`}>
       <span className="game-colors" aria-hidden="true"><i /><i /></span>
       <span className="game-row-title">
         <strong>{game.white || "White"} <span>vs.</span> {game.black || "Black"}</strong>
         <small>{[gameDate(game.playedAt), game.playerColor && (game.playerColor === "white" ? "White" : "Black"), choices.reviewStatus.options[game.reviewStatus], game.timeClass, formatTimeControl(game.timeControl)].filter(Boolean).join(" · ")}</small>
       </span>
-      <span className="game-result">{game.result}</span>
+      <span className="game-result">{resume ? "Resume" : game.result}</span>
       <span className="row-arrow" aria-hidden="true">›</span>
     </Link>
   </li>;

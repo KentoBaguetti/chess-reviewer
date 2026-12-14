@@ -42,12 +42,12 @@ export function Practice() {
       <div className="page-heading"><h1>Practice</h1></div>
       <div hidden={Boolean(selected)}>
         {summary && <SessionSummary results={summary} onStart={start} onDismiss={() => { setSummary(undefined); plan.current?.focus(); }} />}
-        <section ref={plan} tabIndex={-1} aria-label="Practice options">
-          {set.value?.daily && set.value.items.length > 0 && <DailyPlan plan={set.value.daily} profile={set.value.profile} onStart={start} />}
-        </section>
         {due.loading ? <Loading text="Loading the practice queue…" /> : <LoadState resource={due}>{({ items }) =>
           <DueSession onFinish={setSummary} key={items.map(({ occurrenceId }) => occurrenceId).join(",")} items={items} onRefresh={due.reload} onRecorded={() => { saved.reload(); set.reload(); }} />
         }</LoadState>}
+        <section ref={plan} tabIndex={-1} aria-label="Practice options">
+          {set.value?.daily && set.value.items.length > 0 && <DailyPlan plan={set.value.daily} profile={set.value.profile} onStart={start} />}
+        </section>
         <PracticeSetIntro set={set} onStart={start} />
       </div>
       {selected && <SavedPosition key={selected.id} exercise={selected} onBack={() => { setSelected(undefined); set.reload(); }} />}

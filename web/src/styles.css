@@ -694,3 +694,8 @@ button.square.grabbable:active { cursor: grabbing; }
   .trend-bars { width: 2.4rem; }
   .daily-plan .primary { width: 100%; }
 }
+
+@media (max-width: 480px) {
+  .site-header nav a { font-size: clamp(.75rem, 3.6vw, .91rem); }
+  .site-header nav { column-gap: .25rem; }
+}

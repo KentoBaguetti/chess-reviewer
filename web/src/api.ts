@@ -49,6 +49,9 @@ export const api = {
   openingProgress: (signal?: AbortSignal) => request<OpeningProgress>("/openings/progress", { signal }),
   recordOpening: (data: OpeningUpdate) => request<OpeningProgress>("/openings/progress", { method: "POST", data }),
   openingGames: (signal?: AbortSignal) => request<{ items: OpeningGame[] }>("/openings/games", { signal }),
+  explore: (fen: string, move: string, signal: AbortSignal) =>
+    request<{ fen: string; san: string; score: number; best: string; bestSAN: string; bestScore: number;
+      reply?: string; replySAN?: string; outcome?: string }>("/review/explore", { method: "POST", data: { fen, move }, signal }),
   evaluateOpening: (fen: string, move: string, signal?: AbortSignal) =>
     request<{ fen: string; san: string; loss: number }>("/openings/evaluate", { method: "POST", data: { fen, move }, signal }),
   legalMoves: (fen: string, signal: AbortSignal) => request<string[]>(`/legal-moves?fen=${id(fen)}`, { signal }),

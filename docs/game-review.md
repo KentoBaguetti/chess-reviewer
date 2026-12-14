@@ -12,6 +12,14 @@ You can switch to **View game review** with positions remaining, then return wit
 
 To play beyond the suggested line, start a game against Stockfish from a replay or practice position. You can save the resulting game and analyze it too.
 
+## Explore a position
+
+In guided review, choose **Explore position** to play either side without recording an attempt. At a highlighted decision you start just before the highlighted move. On other moves you start from the displayed position, except at the end of the game.
+
+Stockfish compares your move with its recommendation from the same position. Both percentages are expected scores for the side that just moved, counting a draw as half a point. A fresh search can differ from the saved analysis. Each search starts from the current board and does not include earlier repetitions.
+
+Play the suggested reply, try the recommendation instead, or make another move on the board. Select an earlier move to discard the rest of the line. **Undo move** takes back one move. **Reset position** starts over. **Return to game** discards the variation and restores the selected game move.
+
 ## Read the summary
 
 **Moves within tolerance** counts eligible moves that lost at most three percentage points of expected score. Forced moves with only one legal option and moves without reliable scores are excluded. Missing or allowing a forced mate falls outside tolerance.

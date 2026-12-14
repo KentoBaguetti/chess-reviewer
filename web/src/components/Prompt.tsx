@@ -7,6 +7,7 @@ import { matchesFeedbackScope } from "../feedback";
 import type { Attempt, Color, Drill, Feedback, Prompt } from "../models";
 import { Link } from "../navigation";
 import { Board } from "./Board";
+import { MoveSteps } from "./MoveNavigation";
 import { playHref } from "./Play";
 import { ErrorNotice, Loading } from "./States";
 
@@ -313,11 +314,9 @@ function Variation({ fen, orientation, title, moves, san }: { fen: string; orien
     {(positions.length > 1) ? <>
       <Board fen={positions[index]} orientation={orientation} lastMove={moves[index - 1]} ply={index} />
       <div className="variation-controls">
-        <button type="button" className="secondary" disabled={index === 0} aria-label={`Previous move in ${title}`}
-          onClick={() => setIndex(index - 1)}>←</button>
-        <span aria-live="polite">{index === 0 ? "Start" : san?.[index - 1] ?? moves[index - 1]}</span>
-        <button type="button" className="secondary" disabled={index >= positions.length - 1} aria-label={`Next move in ${title}`}
-          onClick={() => setIndex(index + 1)}>→</button>
+        <MoveSteps ply={index} last={positions.length - 1} goTo={setIndex} variation={title}>
+          <span aria-live="polite">{index === 0 ? "Start" : san?.[index - 1] ?? moves[index - 1]}</span>
+        </MoveSteps>
       </div>
     </> : <p className="muted">No continuation available.</p>}
   </section>;

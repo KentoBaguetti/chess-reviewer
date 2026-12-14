@@ -150,6 +150,16 @@ test("PGN import opens replay, preserves the selected position on refresh and fl
   await page.locator('[data-square="e5"].drop-square').waitFor();
   await page.mouse.up();
   await page.getByRole("button", { name: "e5, black pawn" }).waitFor();
+  const flip = page.getByRole("button", { name: "Flip board" });
+  const next = page.getByRole("button", { name: "Next move", exact: true });
+  assert.equal(await next.evaluate((button) => button.disabled), true);
+  await flip.press("Home");
+  await page.getByText("Starting position", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("ply"), false);
+  await flip.press("Shift+ArrowRight");
+  assert.equal(new URL(page.url()).searchParams.get("ply"), "1");
+  await flip.press("End");
+  assert.equal(new URL(page.url()).searchParams.get("ply"), "2");
 });
 
 test("Learning groups opening lessons and practice and can replay a line from memory", async (t) => {
@@ -529,6 +539,13 @@ test("returning from a scheduled drill retry restores its final board and grade"
   await board.getByText("Deliver mate in 2 moves").waitFor();
   await page.getByText("Correct on the first try", { exact: true }).waitFor();
   await page.getByRole("region", { name: "Attempt feedback" }).locator('time[datetime="2026-12-11"]').waitFor();
+
+  const stronger = page.getByRole("region", { name: "Stronger continuation" });
+  await stronger.getByRole("button", { name: "Next move in Stronger continuation" }).click();
+  await stronger.getByText("Kh7", { exact: true }).waitFor();
+  await page.getByRole("region", { name: /^Played/ }).getByText("Qg2", { exact: true }).waitFor();
+  await stronger.getByRole("button", { name: "Previous move in Stronger continuation" }).click();
+  await stronger.getByText("Qg2", { exact: true }).waitFor();
 });
 
 test("saved exercises are visible before they are due and can be played out", async (t) => {
@@ -1011,6 +1028,9 @@ test("blind review unlocks a replayable summary only after finishing", async (t)
   const back = page.getByRole("button", { name: /Back to summary/ });
   await button("Review full game").click();
   await bar.getByText("+M1").waitFor();
+  const previousMove = button("Previous move");
+  assert.equal(await previousMove.getAttribute("aria-disabled"), "true");
+  assert.equal(await previousMove.evaluate((button) => button.disabled), false);
   await button("Next move").click();
   await page.getByRole("heading", { name: "1. Rd1" }).waitFor();
   await button("Next key moment").click();

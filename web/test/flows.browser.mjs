@@ -1168,3 +1168,57 @@ test("replay evaluation follows the position and board orientation only when ena
   await button("Hide evaluation").click();
   assert.equal(await bar.count(), 0);
 });
+
+test("explore a review decision, follow a reply and replace a move without grading", async (t) => {
+  const path = "/api/v1/games/" + game.id;
+  const initialFen = fixtures.reviewSummary.improvements[0].fen;
+  const [, afterRook, afterReply] = variationPositions(initialFen, ["e1d1", "g7g6"]);
+  const moves = [{ ply: 1, uci: "e1d1", san: "Rd1", fen: afterRook }];
+  const searches = [], writes = [];
+  const page = await pageWithAPI(t, (route, request, reply) => {
+    if (route === "/api/v1/review/explore") {
+      const input = request.postDataJSON();
+      searches.push(input);
+      if (input.move === "e1d1") return reply({ fen: afterRook, san: "Rd1", score: .35,
+        best: "e1e8", bestSAN: "Re8#", bestScore: 1, reply: "g7g6", replySAN: "g6" });
+      if (input.move === "g7g6") return reply({ fen: afterReply, san: "g6", score: .65,
+        best: "g7g6", bestSAN: "g6", bestScore: .65 });
+      if (input.move === "e1e8") return reply({ fen: variationPositions(initialFen, ["e1e8"])[1],
+        san: "Re8#", score: 1, best: "e1e8", bestSAN: "Re8#", bestScore: 1, outcome: "1-0" });
+      return reply({ message: "Engine unavailable", retryable: true }, 503);
+    }
+    if (request.method() !== "GET") writes.push(route);
+    if (route === path) return reply({ ...game, initialFen, moves });
+    if (route === path + "/review") return reply({ gameId: game.id, complete: true, moments: [] });
+    if (route === path + "/review/summary") return reply({ ...fixtures.reviewSummary, gameId: game.id, strengths: [] });
+    if (route === path + "/analysis") return reply({ points: [] });
+    if (route === "/api/v1/legal-moves") return reply(["e1d1", "e1e8", "e1e2"]);
+    return reply(fixtures.failed.error, 404);
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.goto(origin + "/games/" + game.id + "/review?view=game&ply=1");
+  await button("Flip board").click();
+  await button("Explore position").click();
+  await button("e1, white rook").click();
+  await button("e2, empty").click();
+  await page.getByRole("alert").getByText("Engine unavailable").waitFor();
+  await button("e1, white rook").click();
+  await button("d1, empty").click();
+  await page.getByText("35%", { exact: true }).waitFor();
+  await fits(page, "explore-line");
+  await button("Play reply g6").click();
+  await page.getByText("Expected score for Black").waitFor();
+  await button("Undo move").click();
+  await page.setViewportSize({ width: 360, height: 780 });
+  await fits(page, "explore-mobile");
+  await button("Try Re8# instead").click();
+  await page.getByText("End of line · 1-0").waitFor();
+  await button("Reset position").click();
+  await button("e1, white rook").waitFor();
+  await page.getByRole("button", { name: /Return to game/ }).click();
+  await page.getByRole("heading", { name: "1. Rd1" }).waitFor();
+  await page.getByRole("img", { name: "Chessboard, black at bottom" }).waitFor();
+  assert.deepEqual(searches, [{ fen: initialFen, move: "e1e2" }, { fen: initialFen, move: "e1d1" },
+    { fen: afterRook, move: "g7g6" }, { fen: initialFen, move: "e1e8" }]);
+  assert.deepEqual(writes, []);
+});

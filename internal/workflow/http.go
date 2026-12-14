@@ -39,6 +39,7 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+api.Prefix+"/games/{id}/analysis", h.startAnalysis)
 	mux.HandleFunc("GET "+api.Prefix+"/games/{id}/analysis", h.graph)
 	mux.HandleFunc("GET "+api.Prefix+"/games/{id}/review", h.review)
+	mux.HandleFunc("POST "+api.Prefix+"/review/explore", h.exploreMove)
 	mux.HandleFunc("GET "+api.Prefix+"/games/{id}/review/summary", h.reviewSummary)
 	mux.HandleFunc("POST "+api.Prefix+"/games/{id}/review/complete", h.completeReview)
 	mux.HandleFunc("PATCH "+api.Prefix+"/moments/{id}", h.editMoment)
@@ -99,7 +100,7 @@ func write(w http.ResponseWriter, value any, err error) {
 	case errors.Is(err, ErrDrillAtStart):
 		api.WriteError(w, http.StatusBadRequest, "drill_at_start", "There are no moves to take back yet.", false)
 	case errors.Is(err, errOpeningFEN):
-		api.WriteError(w, http.StatusBadRequest, "invalid_fen", "Choose a valid opening position.", false)
+		api.WriteError(w, http.StatusBadRequest, "invalid_fen", "Choose a valid chess position.", false)
 	case errors.Is(err, errPlayRating):
 		api.WriteError(w, http.StatusBadRequest, "player_rating_required", "Enter your rating to set Stockfish’s difficulty.", false)
 	case errors.Is(err, errPlayTerminal):

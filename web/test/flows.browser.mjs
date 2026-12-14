@@ -26,7 +26,7 @@ before(async () => {
 after(async () => browser?.close());
 
 async function pageWithAPI(t, handler) {
-  const page = await browser.newPage({ viewport: { width: 1140, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1140, height: 900 }, colorScheme: process.env.CHESSLAB_COLOR_SCHEME || "light" });
   page.setDefaultTimeout(10000);
   t.after(() => page.close());
   await page.route(`${origin}/**`, async (route) => {
@@ -45,6 +45,65 @@ async function pageWithAPI(t, handler) {
   });
   return page;
 }
+
+test("theme follows the system until overridden and restores the choice on reload", async (t) => {
+  const page = await pageWithAPI(t, (path, _request, reply) => {
+    if (path === "/api/v1/games") return reply(fixtures.emptyGames);
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(origin);
+  const theme = page.getByRole("combobox", { name: "Theme", exact: true });
+  const background = () => page.locator("html").evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert.equal(await theme.inputValue(), "system");
+  const dark = await background();
+  await page.emulateMedia({ colorScheme: "light" });
+  const light = await background();
+  assert.notEqual(light, dark);
+  await theme.selectOption("dark");
+  await page.reload();
+  assert.equal(await theme.inputValue(), "dark");
+  assert.equal(await background(), dark);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
+  await fits(page, "settings-dark");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await theme.selectOption("light");
+  assert.equal(await background(), light);
+  await theme.selectOption("system");
+  assert.equal(await background(), dark);
+  await page.reload();
+  assert.equal(await theme.inputValue(), "system");
+});
+
+test("the rating chart repaints in place when a theme changes", async (t) => {
+  const coverage = { gameCount: 2, reviewedCount: 1, missingRatingCount: 0, themes: [] };
+  const page = await pageWithAPI(t, (path, _request, reply) => {
+    if (path === "/api/v1/practice/set") return reply({ profile: null });
+    if (path === "/api/v1/progress/rapid") return reply({
+      recent: coverage, previous: coverage, firstTry: { correct: 0, total: 0 },
+      ratings: [1210, 1235, 1224, 1250].map((rating, i) =>
+        ({ gameId: String(i), playedAt: `2026-12-0${i + 1}T12:00:00Z`, rating })),
+    });
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/progress");
+  const theme = page.getByRole("combobox", { name: "Theme", exact: true });
+  const chart = page.locator(".rating-chart canvas");
+  await chart.waitFor();
+  const pixels = () => chart.evaluate(async (canvas) => {
+    await new Promise(requestAnimationFrame);
+    return canvas.toDataURL();
+  });
+  await theme.selectOption("light");
+  await fits(page, "ratings-light");
+  const light = await pixels();
+  await theme.selectOption("dark");
+  await fits(page, "ratings-dark");
+  assert.ok(await pixels() !== light);
+  await theme.selectOption("light");
+  assert.ok(await pixels() === light);
+});
 
 test("PGN import opens replay, preserves the selected position on refresh and flips orientation", async (t) => {
   let imported = false;
@@ -954,6 +1013,18 @@ test("blind review unlocks a replayable summary only after finishing", async (t)
   await page.getByRole("img", { name: "Chessboard, black at bottom" }).waitFor();
   await page.locator('.guide-board [data-square="f1"] .move-mark').waitFor();
   await fits(page, "guided-review");
+  const theme = page.getByRole("combobox", { name: "Theme", exact: true });
+  const boardColor = () => page.locator(".square-dark:not(.last-move)").first()
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  const original = await boardColor();
+  for (const mode of ["light", "dark"]) {
+    await theme.selectOption(mode);
+    assert.equal(await boardColor(), original);
+    assert.equal(await page.locator(".guide-notation [aria-current]").getAttribute("data-verdict"), "Great");
+    assert.equal(await bar.getAttribute("data-orientation"), "black");
+    await bar.getByText("+0.35").waitFor();
+  }
+  await theme.selectOption("system");
   await back.click();
   await button("First key moment").click();
   await bar.getByText("-0.90").waitFor();

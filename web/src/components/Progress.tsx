@@ -182,14 +182,15 @@ function RatingChart({ points }: { points: RatingPoint[] }) {
         const fraction = span > 0 ? (new Date(playedAt).getTime() - start) / span : i / (ordered.length - 1);
         return [pad + (width - pad * 2) * fraction, height - pad - (height - pad * 2) * (rating - minimum) / range];
       });
-      context.strokeStyle = "#c0c9d0";
+      const colors = getComputedStyle(element);
+      context.strokeStyle = colors.borderTopColor;
       for (const fraction of [0.25, .5, .75]) {
         context.beginPath();
         context.moveTo(pad, height * fraction);
         context.lineTo(width - pad, height * fraction);
         context.stroke();
       }
-      context.strokeStyle = context.fillStyle = "#254e68";
+      context.strokeStyle = context.fillStyle = colors.color;
       context.lineWidth = 2;
       context.beginPath();
       for (const [i, [x, y]] of coordinates.entries()) {
@@ -205,7 +206,16 @@ function RatingChart({ points }: { points: RatingPoint[] }) {
     };
     const observer = new ResizeObserver(draw);
     observer.observe(element);
-    return () => observer.disconnect();
+    // Canvas pixels do not inherit subsequent changes to the CSS palette.
+    const theme = new MutationObserver(draw);
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    scheme.addEventListener("change", draw);
+    return () => {
+      observer.disconnect();
+      theme.disconnect();
+      scheme.removeEventListener("change", draw);
+    };
   }, [points]);
 
   return <div className="rating-chart">

@@ -1,9 +1,9 @@
-[data-verdict="Great"]      { --tone: #1760ca; --wash: #dceaff; }
-[data-verdict="Best"]       { --tone: #327410; --wash: #e0f4cd; }
-[data-verdict="Excellent"]  { --tone: #007566; --wash: #d4f5ed; }
-[data-verdict="Inaccuracy"] { --tone: #795200; --wash: #ffe798; --mark: #ffcf23; --symbol: #392900; }
-[data-verdict="Mistake"]    { --tone: #9a3b00; --wash: #ffddbf; --mark: #ff9025; --symbol: #3b1a00; }
-[data-verdict="Blunder"]    { --tone: #bd2036; --wash: #ffdde1; }
+[data-verdict="Great"]      { --tone: light-dark(#1760ca, #91c1ff); --wash: light-dark(#dceaff, #243e61); }
+[data-verdict="Best"]       { --tone: light-dark(#327410, #abe57c); --wash: light-dark(#e0f4cd, #2a4627); }
+[data-verdict="Excellent"]  { --tone: light-dark(#007566, #66e0ce); --wash: light-dark(#d4f5ed, #18483f); }
+[data-verdict="Inaccuracy"] { --tone: light-dark(#795200, #ffda66); --wash: light-dark(#ffe798, #483b1b); --mark: #ffcf23; --symbol: #392900; }
+[data-verdict="Mistake"]    { --tone: light-dark(#9a3b00, #ffad63); --wash: light-dark(#ffddbf, #4d311f); --mark: #ff9025; --symbol: #3b1a00; }
+[data-verdict="Blunder"]    { --tone: light-dark(#bd2036, #ff93a3); --wash: light-dark(#ffdde1, #522733); }
 
 .move-mark {
   display: inline-grid;
@@ -11,7 +11,7 @@
   width: 1.55em;
   aspect-ratio: 1;
   border-radius: 50%;
-  color: var(--symbol, white);
+  color: var(--symbol, var(--on-accent));
   background: var(--mark, var(--tone));
   font: 700 .94rem/1 var(--sans);
   letter-spacing: -.04em;
@@ -26,7 +26,7 @@
   font-weight: 700;
   line-height: 1.2;
 }
-.board .square.last-move[data-verdict] { background: color-mix(in srgb, var(--mark, var(--tone)) 38%, var(--wash)); }
+.board .square.last-move[data-verdict] { background: light-dark(color-mix(in srgb, var(--mark, var(--tone)) 38%, var(--wash)), var(--mark, var(--tone))); }
 .board .square.last-move[data-verdict] .coordinate { color: #17202a; }
 .square > .move-mark {
   position: absolute;
@@ -34,7 +34,7 @@
   right: -12%;
   top: -12%;
   font-size: clamp(.72rem, 3cqi, 1.28rem);
-  outline: 2px solid white;
+  outline: 2px solid var(--on-accent);
   pointer-events: none;
 }
 .board .square:nth-child(8n) > .move-mark { right: 4%; }

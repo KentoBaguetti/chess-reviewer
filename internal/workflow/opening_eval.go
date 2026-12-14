@@ -70,32 +70,44 @@ type openingEvaluation struct {
 }
 
 func (h *HTTP) evaluateOpening(w http.ResponseWriter, r *http.Request) {
+	if e := h.evaluateMove(w, r, "opening_engine_unavailable"); e != nil {
+		api.WriteJSON(w, http.StatusOK, openingEvaluation{e.SAN, e.FEN, max(0, e.BestScore-e.Score)})
+	}
+}
+
+func (h *HTTP) exploreMove(w http.ResponseWriter, r *http.Request) {
+	if e := h.evaluateMove(w, r, "review_engine_unavailable"); e != nil {
+		api.WriteJSON(w, http.StatusOK, e)
+	}
+}
+
+func (h *HTTP) evaluateMove(w http.ResponseWriter, r *http.Request, engineError string) *analysis.MoveEvaluation {
 	var input struct {
 		FEN  string `json:"fen"`
 		Move string `json:"move"`
 	}
 	if !api.Decode(w, r, &input) {
-		return
+		return nil
 	}
 	board, err := openingPosition(input.FEN)
 	if err != nil {
 		write(w, nil, err)
-		return
+		return nil
 	}
 	if !validMove.MatchString(input.Move) {
 		write(w, nil, analysis.ErrIllegalMove)
-		return
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	played, loss, err := analysis.EvaluateOpening(ctx, h.analysis.engine, board, input.Move)
+	evaluation, err := analysis.EvaluateMove(ctx, h.analysis.engine, board, input.Move)
 	if errors.Is(err, analysis.ErrIllegalMove) {
 		write(w, nil, err)
-		return
+		return nil
 	}
 	if err != nil {
-		api.WriteError(w, http.StatusServiceUnavailable, "opening_engine_unavailable", "Stockfish couldn’t evaluate this move. Check the engine and try again.", true)
-		return
+		api.WriteError(w, http.StatusServiceUnavailable, engineError, "Stockfish couldn’t evaluate this move. Check the engine and try again.", true)
+		return nil
 	}
-	api.WriteJSON(w, http.StatusOK, openingEvaluation{played.SAN, played.FEN, loss})
+	return &evaluation
 }

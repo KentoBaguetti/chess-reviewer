@@ -681,6 +681,38 @@ paths:
                               fen: {type: string}
                               expectedScore: {type: [number, "null"], minimum: 0, maximum: 1}
         default: {"$ref": "#/components/responses/Error"}
+  "/review/explore":
+    post:
+      summary: Compare a legal move with Stockfish without saving an attempt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fen, move]
+              properties:
+                fen: {type: string, maxLength: 128}
+                move: {type: string, description: UCI move}
+      responses:
+        '200':
+          description: Resulting position and expected scores for the mover. Only the current FEN is searched, without repetition history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fen, san, score, best, bestSAN, bestScore]
+                properties:
+                  fen: {type: string}
+                  san: {type: string}
+                  score: {type: number, minimum: 0, maximum: 1}
+                  best: {type: string, description: Recommended UCI move at the original position}
+                  bestSAN: {type: string}
+                  bestScore: {type: number, minimum: 0, maximum: 1}
+                  reply: {type: string, description: Verified UCI reply to the submitted move when available}
+                  replySAN: {type: string}
+                  outcome: {type: string, enum: ["1-0", "0-1", "1/2-1/2"]}
+        default: {"$ref": "#/components/responses/Error"}
   "/openings/evaluate":
     post:
       summary: Evaluate one candidate move with Stockfish

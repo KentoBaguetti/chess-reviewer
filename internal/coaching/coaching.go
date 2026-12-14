@@ -3,9 +3,11 @@ package coaching
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"chesslab/internal/analysis"
+	"chesslab/internal/classification"
 	"chesslab/internal/game"
 )
 
@@ -58,10 +60,21 @@ func (Templates) Explain(evidence analysis.Evidence) Feedback {
 		feedback.Explanation = fmt.Sprintf("After %s, Stockfish finds a forced mate for the opponent in %d.", playedMove, -*mate)
 		return feedback
 	}
+	if lesson := tacticalLesson(evidence, feedback); lesson != "" {
+		feedback.Explanation = lesson
+		return feedback
+	}
 	if len(feedback.PlayedLine) >= 2 {
 		reply := feedback.PlayedSAN[1]
 		if piece := capturedByReply(evidence.FEN, feedback.PlayedLine[0], feedback.PlayedLine[1]); piece != "" {
-			feedback.Explanation = fmt.Sprintf("After %s, %s captures a %s. Compare the position after %s.", playedMove, reply, piece, betterMove)
+			root, _ := game.ParseFEN(evidence.FEN)
+			if _, err := root.PlayUCI(feedback.BetterLine[0]); err == nil {
+				if capturedByReply(evidence.FEN, feedback.BetterLine[0], feedback.PlayedLine[1]) == "" {
+					feedback.Explanation = fmt.Sprintf("After %s, %s takes your %s. After %s the same move can’t capture anything. Check your opponent’s captures before moving.", playedMove, reply, piece, betterMove)
+					return feedback
+				}
+			}
+			feedback.Explanation = fmt.Sprintf("After %s, %s captures a %s. Stockfish prefers %s. Check what your opponent can take before you move.", playedMove, reply, piece, betterMove)
 			return feedback
 		}
 		feedback.Explanation = fmt.Sprintf("After %s, the reply in this line is %s. Stockfish gives %s the higher expected score.", playedMove, reply, betterMove)
@@ -69,6 +82,28 @@ func (Templates) Explain(evidence analysis.Evidence) Feedback {
 	}
 	feedback.Explanation = fmt.Sprintf("Stockfish gives %s a higher expected score than %s.", betterMove, playedMove)
 	return feedback
+}
+
+// Describe only tactics supported by the verified lines. A capture alone
+// does not establish that the captured piece was undefended.
+func tacticalLesson(e analysis.Evidence, f Feedback) string {
+	themes := classification.Classify(e).Themes
+	played, better := f.PlayedSAN[0], f.BetterSAN[0]
+	first := f.BetterLine[0]
+	switch {
+	case slices.Contains(themes, "Missed promotion"):
+		return fmt.Sprintf("Instead of %s, %s promotes the pawn. Check whether a pawn can reach the last rank and survive the reply.", played, better)
+	case slices.Contains(themes, "Missed capture"):
+		root, _ := game.ParseFEN(e.FEN)
+		target := first[2:4]
+		if root.PieceAt(target) == 0 {
+			return fmt.Sprintf("Instead of %s, %s takes the pawn on %s en passant. Check for this capture immediately after a two-square pawn move.", played, better, first[2:3]+first[1:2])
+		}
+		return fmt.Sprintf("Instead of %s, %s takes the %s on %s. Count the recaptures before deciding whether to trade.", played, better, pieceName(root.PieceAt(target)), target)
+	case slices.Contains(themes, "Unfavorable exchange"):
+		return fmt.Sprintf("After %s, %s recaptures on %s. Compare %s and count what each side gives up in the full line.", played, f.PlayedSAN[1], f.PlayedLine[0][2:4], better)
+	}
+	return ""
 }
 
 func variationSAN(fen string, moves []string) []string {
@@ -125,6 +160,10 @@ func capturedByReply(fen, first, reply string) string {
 		// In a legal line, a pawn moving diagonally to an empty square is en passant.
 		return "pawn"
 	}
+	return pieceName(capture)
+}
+
+func pieceName(capture byte) string {
 	switch capture {
 	case 'P', 'p':
 		return "pawn"

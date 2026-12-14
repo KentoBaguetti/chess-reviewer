@@ -150,7 +150,7 @@ func (h *HTTP) graph(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HTTP) reviewSummary(w http.ResponseWriter, r *http.Request) {
-	value, err := h.store.ReviewSummary(r.Context(), r.PathValue("id"))
+	value, err := h.store.ReviewSummary(r.Context(), r.PathValue("id"), r.URL.Query().Get("reveal") == "true")
 	write(w, value, err)
 }
 

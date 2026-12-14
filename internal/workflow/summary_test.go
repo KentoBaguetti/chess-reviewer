@@ -27,7 +27,7 @@ func (e *summaryEngine) Search(ctx context.Context, r engine.Request) (engine.Re
 	return e.analysisTestEngine.Search(ctx, r)
 }
 
-func TestReviewSummaryUnlocksOnlyAfterCompletion(t *testing.T) {
+func TestReviewSummaryRequiresCompletionOrExplicitReveal(t *testing.T) {
 	dir := t.TempDir()
 	h, closeServer := openAnalysisTestServer(t, dir, &summaryEngine{})
 	id := importAnalysisFixture(t, h)
@@ -43,10 +43,19 @@ func TestReviewSummaryUnlocksOnlyAfterCompletion(t *testing.T) {
 		t.Fatalf("strengths must not create prompts: %+v", review)
 	}
 	analysisRequest[map[string]any](t, h, "GET", summary, nil, 409)
+	analysisRequest[map[string]any](t, h, "GET", summary+"?reveal=false", nil, 409)
+	direct := analysisRequest[workflow.ReviewSummary](t, h, "GET", summary+"?reveal=true", nil, 200)
+	if after := analysisRequest[workflow.Review](t, h, "GET", path+"/review", nil, 200); !reflect.DeepEqual(after, review) {
+		t.Fatal("viewing the summary changed blind practice")
+	}
+	analysisRequest[map[string]any](t, h, "GET", summary, nil, 409)
 	analysisRequest[workflow.ReviewMoment](t, h, "PATCH", "/moments/"+review.Moments[0].ID, map[string]string{"skipReason": "known"}, 200)
 	analysisRequest[map[string]any](t, h, "GET", summary, nil, 409)
 	analysisRequest[workflow.Review](t, h, "POST", path+"/review/complete", nil, 200)
 	got := analysisRequest[workflow.ReviewSummary](t, h, "GET", summary, nil, 200)
+	if !reflect.DeepEqual(direct, got) {
+		t.Fatal("direct review differs from completed review")
+	}
 	if got.GameID != id || got.Legacy || got.Accuracy != (analysis.Accuracy{Within: 1, Total: 2}) ||
 		len(got.Strengths) != 1 || len(got.Improvements) != 1 {
 		t.Fatalf("unexpected summary: %+v", got)

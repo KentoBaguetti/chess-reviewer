@@ -33,7 +33,7 @@ type Highlight struct {
 
 // Read status, analysis and mistakes in one snapshot so a concurrent reanalysis
 // cannot unlock a new set of blind positions using the previous review's status.
-func (s *Store) summaryEvidence(ctx context.Context, gameID string) (*summaryData, []analysis.Evidence, error) {
+func (s *Store) summaryEvidence(ctx context.Context, gameID string, reveal bool) (*summaryData, []analysis.Evidence, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, nil, err
@@ -44,7 +44,7 @@ func (s *Store) summaryEvidence(ctx context.Context, gameID string) (*summaryDat
 		return nil, nil, err
 	}
 	for _, moment := range review.Moments {
-		if !review.Complete || !moment.Addressed {
+		if !reveal && (!review.Complete || !moment.Addressed) {
 			return nil, nil, ErrConflict
 		}
 	}
@@ -77,8 +77,8 @@ func (s *Store) summaryEvidence(ctx context.Context, gameID string) (*summaryDat
 	return stored.Summary, mistakes, rows.Err()
 }
 
-func (s *Store) ReviewSummary(ctx context.Context, gameID string) (ReviewSummary, error) {
-	data, mistakes, err := s.summaryEvidence(ctx, gameID)
+func (s *Store) ReviewSummary(ctx context.Context, gameID string, reveal bool) (ReviewSummary, error) {
+	data, mistakes, err := s.summaryEvidence(ctx, gameID, reveal)
 	if err != nil {
 		return ReviewSummary{}, err
 	}

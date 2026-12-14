@@ -35,6 +35,10 @@ export function moveShortcuts({ ply, last, goTo, onBack, jumps, allowFromInputs 
 
 interface ControlProps extends Navigation {
   keepFocus?: boolean;
+}
+
+interface StepProps extends ControlProps {
+  variation?: string;
   children?: ReactNode;
 }
 
@@ -43,13 +47,16 @@ function boundary(disabled: boolean, keepFocus?: boolean) {
   return keepFocus ? { "aria-disabled": disabled } : { disabled };
 }
 
-export function MoveSteps({ ply, last, goTo, keepFocus, children }: ControlProps) {
+export function MoveSteps({ ply, last, goTo, keepFocus, variation, children }: StepProps) {
+  const suffix = variation ? ` in ${variation}` : "";
   return <>
-    <button type="button" className="secondary" aria-label="Previous move" title="Previous move (←)"
+    <button type="button" className="secondary" aria-label={`Previous move${suffix}`}
+      title={variation ? undefined : "Previous move (←)"}
       {...boundary(ply === 0, keepFocus)} onClick={() => goTo(ply - 1)}>←</button>
     {children}
-    <button type="button" className="secondary" aria-label="Next move" title="Next move (→)"
-      {...boundary(ply === last, keepFocus)} onClick={() => goTo(ply + 1)}>→</button>
+    <button type="button" className="secondary" aria-label={`Next move${suffix}`}
+      title={variation ? undefined : "Next move (→)"}
+      {...boundary(ply >= last, keepFocus)} onClick={() => goTo(ply + 1)}>→</button>
   </>;
 }
 
@@ -59,7 +66,7 @@ export function GameSteps({ ply, last, goTo, keepFocus }: ControlProps) {
       {...boundary(ply === 0, keepFocus)} onClick={() => goTo(0)}>⏮</button>
     <MoveSteps ply={ply} last={last} goTo={goTo} keepFocus={keepFocus} />
     <button type="button" className="secondary" aria-label="Final position" title="Final position (End)"
-      {...boundary(ply === last, keepFocus)} onClick={() => goTo(last)}>⏭</button>
+      {...boundary(ply >= last, keepFocus)} onClick={() => goTo(last)}>⏭</button>
   </>;
 }
 

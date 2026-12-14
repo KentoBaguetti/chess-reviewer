@@ -539,6 +539,13 @@ test("returning from a scheduled drill retry restores its final board and grade"
   await board.getByText("Deliver mate in 2 moves").waitFor();
   await page.getByText("Correct on the first try", { exact: true }).waitFor();
   await page.getByRole("region", { name: "Attempt feedback" }).locator('time[datetime="2026-12-11"]').waitFor();
+
+  const stronger = page.getByRole("region", { name: "Stronger continuation" });
+  await stronger.getByRole("button", { name: "Next move in Stronger continuation" }).click();
+  await stronger.getByText("Kh7", { exact: true }).waitFor();
+  await page.getByRole("region", { name: /^Played/ }).getByText("Qg2", { exact: true }).waitFor();
+  await stronger.getByRole("button", { name: "Previous move in Stronger continuation" }).click();
+  await stronger.getByText("Qg2", { exact: true }).waitFor();
 });
 
 test("saved exercises are visible before they are due and can be played out", async (t) => {

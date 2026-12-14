@@ -51,7 +51,7 @@ function ReviewSession({ review }: { review: ReviewData }) {
   }
 
   return <>
-    <div className="review-toolbar">
+    <div className="review-toolbar game-review-toolbar">
       {!showSummary && <label className="player-select">Position
         <select value={index} disabled={pending} onChange={(event) => { setAdvanced(true); setIndex(Number(event.target.value)); }}>
           {state.moments.map((moment, position) =>

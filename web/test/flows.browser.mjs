@@ -798,6 +798,32 @@ test("board hints, right-click marks and arrows stay tied to the position", asyn
   await square("e6").locator(".legal-move").waitFor();
 });
 
+test("laptop review previews the resulting position by pointer and keyboard", async (t) => {
+  const path = `/api/v1/games/${game.id}/review`;
+  const page = await pageWithAPI(t, (route, _request, reply) => {
+    if (route === path) return reply({ gameId: game.id, complete: true, moments: [] });
+    if (route === path + "/summary") return reply({ ...fixtures.reviewSummary, gameId: game.id });
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/games/" + game.id + "/review");
+  const preview = page.getByRole("figure", { name: "Position after the selected move" });
+  const piece = (square) => preview.locator(`[data-square="${square}"] .piece`);
+  await piece("d1").waitFor();
+  assert.equal(await piece("e1").count(), 0);
+  await page.getByRole("button", { name: "2. Kf1 · Great" }).hover();
+  await piece("f1").waitFor();
+  await page.getByRole("button", { name: "1. Rd1 · Blunder" }).focus();
+  await piece("g1").waitFor();
+  for (const [width, height] of [[1280, 720], [1366, 768], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await fits(page, "review-laptop-" + width);
+    const board = await preview.boundingBox();
+    const moves = await page.locator(".review-decision").first().boundingBox();
+    assert.ok(board.width >= 450 && board.y + board.height <= height);
+    assert.ok(board.x + board.width < moves.x);
+  }
+});
+
 test("blind review unlocks a replayable summary only after finishing", async (t) => {
   const path = `/api/v1/games/${game.id}/review`;
   const moments = [{ id: "p1", promptId: "p1", ply: 0, addressed: true, attemptId: null,

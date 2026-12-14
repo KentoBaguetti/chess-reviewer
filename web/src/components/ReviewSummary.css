@@ -45,3 +45,107 @@
 .decision-line button { border: none; border-radius: .3rem; background: var(--surface); min-height: 2.4rem; padding: .4rem .6rem; }
 .decision-line button:hover { background: #dce7ef; }
 .decision-line button[aria-current] { color: white; background: var(--accent); }
+
+.position-preview { display: none; }
+
+@media (min-width: 68rem) {
+  /* Reserve one line above the board for the review's navigation and status. */
+  .main:has(> .game-review-toolbar) {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: center;
+    gap: 1rem 1.25rem;
+    padding: 1rem clamp(1.4rem, 2.4vw, 2.25rem);
+    --accent: #296143;
+    --accent-hover: #18472f;
+  }
+  .main:has(> .game-review-toolbar) > :is(.back-link, .page-heading, .game-review-toolbar) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .main:has(> .game-review-toolbar) .page-heading h1 { font-size: 1.55rem; font-weight: 700; }
+  .main:has(> .game-review-toolbar) .game-review-toolbar { justify-content: flex-end; }
+  .main:has(> .game-review-toolbar) > .game-review-toolbar ~ * { grid-column: 1 / -1; min-width: 0; }
+  .game-review-toolbar .action-row { gap: 1rem; }
+  .game-review-toolbar .complete-mark { font-size: .87rem; }
+  .game-review-toolbar .complete-mark::before { content: "✓ "; }
+
+  .review-overview:has(.position-preview) {
+    display: grid;
+    grid-template-columns: minmax(0, min(51%, 100dvh - 9rem)) minmax(0, 1fr);
+    grid-template-rows: repeat(5, max-content) 1fr;
+    column-gap: 1.6rem;
+    align-items: start;
+  }
+  .review-overview:has(.position-preview) .decision-columns { display: contents; }
+  .review-overview:has(.position-preview) > :not(.decision-columns),
+  .decision-columns:has(.position-preview) > section { grid-column: 2; }
+  .position-preview {
+    display: block;
+    grid-area: 1 / 1 / -1 / 2;
+    position: sticky;
+    top: 1rem;
+    margin: 0;
+  }
+  .position-preview figcaption {
+    display: flex;
+    gap: .6rem;
+    align-items: center;
+    padding-top: .75rem;
+    font-size: 1.12rem;
+  }
+  .position-preview figcaption span { margin-left: auto; color: var(--muted); font-size: .88rem; }
+  .review-accuracy {
+    gap: .35rem .85rem;
+    align-items: center;
+    padding: 0 0 .8rem;
+  }
+  .review-accuracy h2 { font-size: 1rem; }
+  .review-accuracy p { font-size: .9rem; color: var(--muted); }
+  .review-accuracy strong { font-size: 1.45rem; }
+  .review-overview .review-start { margin: 0 0 1rem; }
+  .review-start > button { flex: 1; min-height: 2.85rem; font-size: .97rem; }
+  .decision-columns > section {
+    border-radius: .6rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    margin-bottom: .85rem;
+  }
+  .decision-columns .section-heading { padding: .65rem 1rem; }
+  .decision-columns p { padding: .85rem 1rem; }
+  .review-decision {
+    padding: .7rem .9rem;
+    grid-template-columns: 2rem minmax(0, 1fr) auto;
+    border: 0;
+    border-radius: 0 0 .55rem .55rem;
+  }
+  .review-decision:not(:last-child) { border-radius: 0; border-bottom: 1px solid var(--line); }
+  .review-decision[data-preview] {
+    background: color-mix(in srgb, var(--verdict) 10%, white);
+  }
+  .review-decision span span { margin-top: .18rem; line-height: 1.38; }
+  .review-decision b, .position-preview b, .guide-move strong {
+    background: color-mix(in srgb, var(--verdict) 12%, white);
+    color: var(--verdict);
+    font-size: .85rem;
+    border-radius: .35rem;
+    padding: .13rem .45rem;
+  }
+  /* Leave room for the move controls even on short laptop displays. */
+  .game-guide .guide-layout {
+    grid-template-columns: minmax(0, min(54%, 100dvh - 11rem)) minmax(0, 1fr);
+    gap: 1.6rem;
+  }
+  .game-guide .guide-notation {
+    max-height: clamp(5rem, 100dvh - 34rem, 17rem);
+    scrollbar-gutter: stable;
+  }
+  .game-guide .guide-notation button { min-height: 2.5rem; }
+  .game-guide .guide-notation button:focus-visible { outline-color: #bd7914; }
+  .game-guide .guide-header { margin-bottom: .8rem; }
+  .game-guide .guide-notes section { min-height: 12.5rem; }
+  .decision-replay .prompt-session, .review-retry.prompt-session {
+    grid-template-columns: minmax(0, min(52%, 100dvh - 12rem)) minmax(0, 1fr);
+  }
+}

@@ -7,6 +7,7 @@ import { navigate } from "../navigation";
 import { useResource } from "../resources";
 import { PieceIcon } from "./PieceIcon";
 import { ErrorNotice, LoadState } from "./States";
+import { PositionPreview, PreviewContext, usePreview } from "./PositionPreview";
 import "./ReviewSummary.css";
 
 export function ReviewSummary({ gameId }: { gameId: string }) {
@@ -37,7 +38,7 @@ function Decisions({ summary }: { summary: Summary }) {
   if (ply !== null) return <GuidedReview summary={summary} events={events} ply={ply}
     onSelect={select} onBack={() => select(null)} />;
 
-  return <section aria-label="Review summary">
+  return <section className="review-overview" aria-label="Review summary">
     {summary.legacy ? <LegacyReview gameId={summary.gameId} /> : <Accuracy {...summary.accuracy} />}
     <div className="action-row review-start">
       <button type="button" className="primary" onClick={() => { setSelected(undefined); select(0); }}>Review full game</button>
@@ -45,14 +46,26 @@ function Decisions({ summary }: { summary: Summary }) {
         First key moment</button>}
     </div>
     <div className="decision-columns">
-      <Highlights title="What went well" items={summary.strengths} positive
-        empty={summary.legacy ? "Reanalyze to look for strong moves." : "No standout moves met the highlight criteria."}
-        onSelect={open} previous={selected} />
-      <Highlights title="What to improve" items={summary.improvements}
-        empty="No decisions met the threshold for a retry."
-        onSelect={open} previous={selected} />
+      <DecisionList summary={summary} previous={selected} onSelect={open} />
     </div>
   </section>;
+}
+
+function DecisionList({ summary, previous, onSelect }: {
+  summary: Summary; previous?: Highlight; onSelect: (item: Highlight) => void;
+}) {
+  const [preview, setPreview] = useState(() => previous ??
+    [...summary.strengths, ...summary.improvements].sort((a, b) => a.ply - b.ply)[0]);
+  return <PreviewContext.Provider value={{ item: preview, select: setPreview }}>
+    {preview && <PositionPreview item={preview} title={moveTitle(preview)}
+      positive={summary.strengths.includes(preview)} />}
+    <Highlights title="What went well" items={summary.strengths} positive
+      empty={summary.legacy ? "Reanalyze to look for strong moves." : "No standout moves met the highlight criteria."}
+      onSelect={onSelect} previous={previous} />
+    <Highlights title="What to improve" items={summary.improvements}
+      empty="No decisions met the threshold for a retry."
+      onSelect={onSelect} previous={previous} />
+  </PreviewContext.Provider>;
 }
 
 function Accuracy({ within, total }: Summary["accuracy"]) {
@@ -104,6 +117,7 @@ function Highlights({ title, items, positive, empty, onSelect, previous }: {
   title: string; items: Highlight[]; positive?: boolean; empty: string;
   onSelect: (item: Highlight) => void; previous?: Highlight;
 }) {
+  const preview = usePreview();
   return <section aria-label={title} className={positive ? "review-strengths" : "review-improvements"}>
     <header className="section-heading"><h2>{title}</h2>
       <span>{items.length} {items.length === 1 ? "highlight" : "highlights"}</span>
@@ -115,6 +129,8 @@ function Highlights({ title, items, positive, empty, onSelect, previous }: {
       const move = moveTitle(item);
       return <button type="button" key={item.ply} className="review-decision"
         aria-label={`${move} · ${item.label}`} aria-describedby={`decision-${item.ply}`}
+        data-preview={preview?.item === item || undefined}
+        onMouseEnter={() => preview?.select(item)} onFocus={() => preview?.select(item)}
         autoFocus={previous === item} onClick={() => onSelect(item)}>
         {piece && <PieceIcon {...piece} />}
         <span><strong>{move}</strong> <b>{item.label}</b>

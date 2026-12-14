@@ -49,6 +49,18 @@ func Classify(e analysis.Evidence) Result {
 		if r.patterns(better, 0) {
 			r.Miss = true
 		}
+		// Both lines start on the same board. A different attacker can
+		// still take the same victim, even via en passant.
+		if better.captures[0] != "" && better.captures[0] != actual.captures[0] {
+			r.add("Missed capture")
+			r.Miss = true
+		}
+		first := better.moves[0]
+		if len(first) == 5 && len(actual.moves[0]) != 5 &&
+			(len(better.captures) == 1 || better.captures[1] != first[2:4]) {
+			r.add("Missed promotion")
+			r.Miss = true
+		}
 	}
 	if actual.gain < 0 && actual.gain < better.gain {
 		r.patterns(actual, 1)
@@ -63,9 +75,10 @@ func (r *Result) add(theme string) {
 }
 
 type line struct {
-	moves  []string
-	boards []game.Position
-	gain   int
+	moves    []string
+	boards   []game.Position
+	captures []string // victim square per ply, empty for a quiet move
+	gain     int
 }
 
 func value(p byte) int {
@@ -91,10 +104,15 @@ func trace(p game.Position, moves []string) (line, bool) {
 		if err != nil {
 			return line{}, false
 		}
-		gain := value(p.PieceAt(m[2:4]))
-		if value(p.PieceAt(m[:2])) == 1 && m[0] != m[2] && gain == 0 {
-			gain = 1
+		victim := ""
+		if p.PieceAt(m[2:4]) != 0 {
+			victim = m[2:4]
+		} else if value(p.PieceAt(m[:2])) == 1 && m[0] != m[2] {
+			// A legal diagonal pawn move to an empty square is en passant.
+			victim = m[2:3] + m[1:2]
 		}
+		l.captures = append(l.captures, victim)
+		gain := value(p.PieceAt(victim))
 		if len(m) == 5 {
 			gain += value(m[4]) - 1
 		}
@@ -144,11 +162,8 @@ func (r *Result) patterns(l line, i int) bool {
 			}
 		}
 	}
-	taken := l.boards[i].PieceAt(to)
-	if taken != 0 {
-		if i == 0 {
-			r.add("Missed capture")
-		} else if l.moves[0][2:4] == to && l.boards[0].PieceAt(to) != 0 {
+	if i == 1 && l.captures[i] != "" {
+		if l.moves[0][2:4] == l.captures[i] && l.captures[0] != "" {
 			r.add("Unfavorable exchange")
 		} else {
 			recapture := slices.ContainsFunc(after.LegalMoves(), func(m string) bool { return m[2:4] == to })

@@ -1,13 +1,6 @@
 package classification
 
-import (
-	"slices"
-	"strings"
-	"testing"
-
-	"chesslab/internal/analysis"
-	"chesslab/internal/engine"
-)
+import "testing"
 
 func TestClassification(t *testing.T) {
 	for _, tc := range []struct {
@@ -23,12 +16,17 @@ func TestClassification(t *testing.T) {
 		{"Discovered attack", "7k/8/8/q7/8/8/N7/R6K w - - 0 1", "a2c3 h8g8 a1a5", "h1g1", true},
 		{"", "4k3/8/2p5/3p4/4P3/8/8/4K3 w - - 0 1", "e4d5 c6d5", "e1f1", false},
 	} {
-		t.Run(tc.theme, func(t *testing.T) {
-			e := analysis.Evidence{FEN: tc.fen, Better: engine.Line{Moves: strings.Fields(tc.best), Score: engine.Score{WDL: &engine.WDL{Wins: 7, Losses: 3}}}, Played: engine.Line{Moves: strings.Fields(tc.played), Score: engine.Score{WDL: &engine.WDL{Wins: 4, Losses: 6}}}}
-			result := Classify(e)
-			if result.Miss != tc.miss || result.Severity != "Blunder" || (tc.theme != "" && !slices.Contains(result.Themes, tc.theme)) || (tc.theme == "" && len(result.Themes) > 0) {
-				t.Fatalf("%+v", result)
-			}
+		name := tc.theme
+		var themes []string
+		if name == "" {
+			name = "equal pawn exchange"
+		} else {
+			themes = []string{tc.theme}
+		}
+		t.Run(name, func(t *testing.T) {
+			e := evidence(tc.fen, tc.best, tc.played)
+			e.Better.Score = score(700, 0)
+			checkResult(t, e, "Blunder", .3, tc.miss, themes...)
 		})
 	}
 }

@@ -162,11 +162,18 @@ export function moveTitle(item: Highlight) {
 
 function DecisionReplay({ item, isStrength, orientation, onBack }: { item: Highlight; isStrength: boolean; orientation: Color; onBack: () => void }) {
   const [alternative, setAlternative] = useState(false);
+  const [showArrow, setShowArrow] = useState(true);
   const [index, setIndex] = useState(0);
   const moves = alternative ? item.alternativeLine : item.playedLine;
   const san = alternative ? item.alternativeSAN : item.playedSAN;
   const positions = variationPositions(item.fen, moves);
   const final = positions.length - 1;
+  const nextMove = showArrow && index < final ? moves[index] : undefined;
+  const side = positions[index].split(" ")[1] === "w" ? "White" : "Black";
+  const guide = index % 2 === 1 ? "reply" : index > 0 ? "continuation" :
+    !alternative ? "played" : isStrength ? "weaker" : "recommended";
+  const caption = { reply: "Opponent reply", continuation: "Continuation", played: "Your move",
+    weaker: "Weaker alternative", recommended: "Recommended move" }[guide];
   const comparison = isStrength
     ? "Compare your move with this weaker alternative."
     : "Stockfish recommends this stronger continuation.";
@@ -188,8 +195,8 @@ function DecisionReplay({ item, isStrength, orientation, onBack }: { item: Highl
   return <section className="decision-replay" aria-label="Decision replay" onKeyDown={navigateLine}>
     <button type="button" className="text-button" autoFocus onClick={onBack}><span aria-hidden="true">‹ </span>Return to game</button>
     <div className="prompt-session">
-      <div>
-        <Board fen={positions[index]} orientation={orientation} lastMove={moves[index - 1]} ply={index} />
+      <div data-guide={nextMove ? guide : undefined}>
+        <Board fen={positions[index]} orientation={orientation} lastMove={moves[index - 1]} ply={index} guideMove={nextMove} />
         <div className="decision-controls">
           <button type="button" className="secondary" aria-label="Previous move" title="Previous move (←)"
             aria-disabled={index === 0} onClick={() => goTo(index - 1)}>←</button>
@@ -209,6 +216,11 @@ function DecisionReplay({ item, isStrength, orientation, onBack }: { item: Highl
         <div className="decision-line" role="group" aria-label="Line moves">
           {san.slice(0, final).map((move, i) => <button type="button" key={i}
             aria-current={index === i + 1 ? "step" : undefined} onClick={() => goTo(i + 1)}>{move}</button>)}
+        </div>
+        <div className="decision-guide">
+          <label><input type="checkbox" checked={showArrow} onChange={(event) => setShowArrow(event.target.checked)} />
+            Show next move</label>
+          <span role="status">{nextMove ? `${caption} · ${side} ${san[index]}` : index === final ? "End of line" : ""}</span>
         </div>
         <p className="muted">{alternative ? comparison :
           final === 1 ? "This is the move you played." : "The first move is yours. Stockfish suggests the continuation."}</p>

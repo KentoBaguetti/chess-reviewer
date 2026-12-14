@@ -578,8 +578,12 @@ button.square.grabbable:active { cursor: grabbing; }
 .report-section { margin-top: 1.55rem; }
 .report-section > p { padding-top: .8rem; }
 .rating-chart { padding: .85rem; background: var(--panel); }
-.rating-chart canvas { color: var(--accent); border-color: var(--line); display: block; width: 100%; height: 10rem; margin-top: .5rem; }
-.rating-chart-dates { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; color: var(--muted); font-size: .8rem; }
+.rating-summary { display: flex; align-items: baseline; gap: .5rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rating-summary strong { color: var(--ink); }
+.rating-summary span { margin-left: auto; font-weight: 600; color: var(--ink); }
+.rating-plot { position: relative; height: 13rem; margin-block: .6rem .25rem; color: var(--muted); }
+.rating-plot canvas { color: var(--accent); border-color: var(--line); }
+.rating-chart-dates { padding-inline: 2.8rem .5rem; display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; color: var(--muted); font-size: .8rem; }
 .ratings-data p { margin-top: .55rem; max-width: 68ch; }
 .ratings-data { padding: .65rem 0; color: var(--accent); }
 .report-table { width: 100%; table-layout: fixed; border-collapse: collapse; }

@@ -258,6 +258,7 @@ export function Board({ fen, orientation, lastMove, verdict, ply, onMove, focusO
           const capture = piece || (pawnSelected && source?.[0] !== square[0]);
           const hint = destinations.has(square) ? (capture ? "capture" : "move") : undefined;
           const className = [
+            guideMove?.slice(2, 4) === square && "guide-target",
             marks.some((m) => m.from === square && m.to === square) && "marked-square",
             "square", isDark(square) ? "square-dark" : "square-light",
             previous.includes(square) && "last-move", (selected === square || drag?.from === square) && "selected-square",

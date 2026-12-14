@@ -139,20 +139,26 @@ func TestCaptureAndPromotion(t *testing.T) {
 		{"en passant", "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2", "e5d6", "e1f1", 1, true, []string{"Missed capture"}},
 		{"black en passant", "4k3/8/8/8/3Pp3/8/8/4K3 b - d3 0 2", "e4d3", "e8f8", 1, true, []string{"Missed capture"}},
 		{"en passant recaptured", "4k3/2p5/8/3pP3/8/8/8/4K3 w - d6 0 2", "e5d6 c7d6", "e1f1", 0, false, nil},
+		{"allows en passant", "4k3/8/8/8/3p4/8/4P3/4K3 w - - 0 1", "e1f1", "e2e4 d4e3", 0, false, []string{"Hanging piece"}},
 		{"same pawn taken normally", "4k3/8/2p5/3pP3/8/8/8/3QK3 w - d6 0 2", "e5d6", "d1d5 c6d5", 1, false, []string{"Unfavorable exchange"}},
 		{"quiet promotion", "4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8q", "e1f1", 8, true, []string{"Missed promotion"}},
+		{"black promotion", "4k3/8/8/8/8/8/p7/4K3 b - - 0 1", "a2a1q", "e8f8", 8, true, []string{"Missed promotion"}},
 		{"underpromotion", "4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8n", "e1f1", 2, true, []string{"Missed promotion"}},
 		{"capture promotion", "1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7b8q", "e1f1", 13, true, []string{"Missed capture", "Missed promotion"}},
 		{"promotion recaptured", "1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8q b8a8", "e1f1", -1, false, nil},
 		{"capture survives but promotion does not", "1rk5/P7/8/8/8/8/8/4K3 w - - 0 1", "a7b8q c8b8", "e1f1", 4, true, []string{"Missed capture"}},
 		{"same pawn promoted differently", "4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8q", "a7a8n", 8, false, nil},
 		{"same rook captured with wrong attacker", "4k3/8/2p5/3r4/4P3/8/8/3QK3 w - - 0 1", "e4d5 c6d5", "d1d5 c6d5", 4, false, []string{"Unfavorable exchange"}},
+		{"different rooks captured", "4k3/8/2p5/3r4/8/8/4K3/r2Q4 w - - 0 1", "d1a1", "d1d5 c6d5", 5, true, []string{"Missed capture", "Unfavorable exchange"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := evidence(tc.fen, tc.best, tc.played)
 			root, err := game.ParseFEN(tc.fen)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if _, ok := trace(root, e.Played.Moves); !ok {
+				t.Fatalf("illegal played line %q", tc.played)
 			}
 			line, ok := trace(root, e.Better.Moves)
 			if !ok || line.gain != tc.gain {

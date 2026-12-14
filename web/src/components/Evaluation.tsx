@@ -117,7 +117,7 @@ export function EvaluatedBoard({ children, point, orientation }: {
 
 // Place each sample at the center of its own column, leaving gaps for
 // unavailable scores rather than drawing an invented move between them.
-export function EvaluationGraph({ points, ply, onSelect }: GraphNavigation & { points: ScorePoint[] }) {
+export function EvaluationGraph({ points, ply, onSelect, compact }: GraphNavigation & { points: ScorePoint[]; compact?: boolean }) {
   if (!points.length) return <p className="muted">This game has no evaluated positions.</p>;
   const columns = points[points.length - 1].ply + 1;
   const selected = points.find((point) => point.ply === ply);
@@ -142,7 +142,7 @@ export function EvaluationGraph({ points, ply, onSelect }: GraphNavigation & { p
   }
 
   return <div className="score-chart">
-    <p className="muted">Evaluation from White’s perspective</p>
+    {!compact && <p className="muted">Evaluation from White’s perspective</p>}
     <div className="score-canvas" role="img" aria-label="Evaluation chart. Select a position below."
       onClick={(event) => {
         const bounds = event.currentTarget.getBoundingClientRect();
@@ -160,7 +160,7 @@ export function EvaluationGraph({ points, ply, onSelect }: GraphNavigation & { p
         {value !== null && <i style={{ top: `${100 - value * 100}%` }} />}
       </span>}
     </div>
-    <label className="player-select">Position
+    <label className="player-select">{compact ? "White’s score" : "Position"}
       <select value={selected?.ply ?? ""} onChange={(event) => onSelect(Number(event.target.value))}>
         <option value="" disabled>Not evaluated</option>
         {points.map((point) => <option key={point.ply} value={point.ply}>

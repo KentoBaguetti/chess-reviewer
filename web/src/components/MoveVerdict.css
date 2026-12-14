@@ -1,0 +1,41 @@
+[data-verdict="Great"]      { --tone: #1760ca; --wash: #dceaff; }
+[data-verdict="Best"]       { --tone: #327410; --wash: #e0f4cd; }
+[data-verdict="Excellent"]  { --tone: #007566; --wash: #d4f5ed; }
+[data-verdict="Inaccuracy"] { --tone: #795200; --wash: #ffe798; --mark: #ffcf23; --symbol: #392900; }
+[data-verdict="Mistake"]    { --tone: #9a3b00; --wash: #ffddbf; --mark: #ff9025; --symbol: #3b1a00; }
+[data-verdict="Blunder"]    { --tone: #bd2036; --wash: #ffdde1; }
+
+.move-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.55em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: var(--symbol, white);
+  background: var(--mark, var(--tone));
+  font: 700 .94rem/1 var(--sans);
+  letter-spacing: -.04em;
+}
+.move-mark svg { width: 70%; height: 70%; }
+.move-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: .38rem;
+  color: var(--tone);
+  font-size: .93rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.board .square.last-move[data-verdict] { background: color-mix(in srgb, var(--mark, var(--tone)) 38%, var(--wash)); }
+.board .square.last-move[data-verdict] .coordinate { color: #17202a; }
+.square > .move-mark {
+  position: absolute;
+  z-index: 3;
+  right: -12%;
+  top: -12%;
+  font-size: clamp(.72rem, 3cqi, 1.28rem);
+  outline: 2px solid white;
+  pointer-events: none;
+}
+.board .square:nth-child(8n) > .move-mark { right: 4%; }
+.board .square:nth-child(-n+8) > .move-mark { top: 4%; }

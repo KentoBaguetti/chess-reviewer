@@ -27,11 +27,11 @@
 .guide-jumps button { padding-inline: .3rem; }
 .guide-board [aria-disabled=true] { opacity: .5; cursor: default; }
 .guide-notes { background: var(--surface); border: 1px solid var(--line); border-radius: .45rem; overflow: hidden; }
-.guide-notes section { padding: 1rem; min-height: 13.5rem; border-top: 4px solid var(--verdict, var(--accent)); }
+.guide-notes section { padding: 1rem; min-height: 13.5rem; background: color-mix(in srgb, var(--wash, white) 58%, white); }
 .guide-move h2 { font-size: 1.35rem; }
-.guide-move strong, .guide-notation small { color: var(--verdict); font-weight: 700; }
-.guide-move span, .guide-change { color: var(--muted); font-size: .88rem; }
-.guide-move span { margin-left: auto; }
+.guide-move .move-verdict { font-size: 1.12rem; }
+.guide-context, .guide-change { color: var(--muted); font-size: .88rem; }
+.guide-context { margin-left: auto; }
 .guide-change b { margin-left: .4rem; color: var(--ink); font-variant-numeric: tabular-nums; }
 .guide-notes section p, .guide-notes .action-row { margin-top: .65rem; }
 .guide-notation {
@@ -43,12 +43,12 @@
 }
 .guide-notation > div { display: grid; grid-template-columns: 2.8rem 1fr 1fr; align-items: stretch; }
 .guide-notation > div:nth-child(odd) { background: #f3f6f8; }
-.guide-notation span { align-self: center; text-align: center; color: var(--muted); font-size: .87rem; }
+.guide-notation > div > span { align-self: center; text-align: center; color: var(--muted); font-size: .87rem; }
 .guide-notation button {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: .12rem .5rem;
+  gap: .12rem .42rem;
   border: 0;
   padding: .55rem;
   background: transparent;
@@ -56,8 +56,13 @@
   outline-offset: -3px;
 }
 .guide-notation button:hover { background: #dce7ef; }
-.guide-notation button[aria-current] { background: var(--accent); color: white; }
-.guide-notation button[aria-current] small { color: inherit; }
+.guide-notation button[data-verdict] { background: color-mix(in srgb, var(--wash) 48%, white); }
+.guide-notation button[data-verdict]:hover:not([aria-current]) { background: var(--wash); }
+.guide-notation .move-verdict { margin-left: auto; font-size: .81rem; }
+.guide-notation .move-mark { font-size: .82rem; }
+.guide-notation button[aria-current] { background: var(--tone, var(--ink)); color: white; }
+.guide-notation button[aria-current] .move-verdict { color: white; }
+.guide-notation button[aria-current] .move-mark { background: white; color: var(--tone); }
 .guide-notes .score-chart { margin: 0; padding: .9rem 1rem; }
 @media (max-width: 790px) {
   .guide-layout { grid-template-columns: minmax(0, 1fr); max-width: 36rem; margin: auto; }

@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { boardFromFen, boardSquares, isDark, isPromotion, pieceNames, pieceShifts } from "../chess";
 import type { Piece, PieceType, Square } from "../chess";
-import type { Color } from "../models";
+import { MoveMark } from "./MoveVerdict";
+import type { Color, Highlight } from "../models";
 import { api } from "../api";
 import { PieceIcon } from "./PieceIcon";
 import { BoardMarks, type Mark } from "./BoardMarks";
@@ -13,6 +14,7 @@ interface BoardProps {
   fen: string;
   orientation: Color;
   lastMove?: string;
+  verdict?: Highlight["label"];
   ply?: number;
   onMove?: (uci: string) => void;
   busy?: boolean;
@@ -34,7 +36,7 @@ interface Drag {
   over?: Square;
 }
 
-export function Board({ fen, orientation, lastMove, ply, onMove, focusOnMount, guideMove, showHints = true, busy = false }: BoardProps) {
+export function Board({ fen, orientation, lastMove, verdict, ply, onMove, focusOnMount, guideMove, showHints = true, busy = false }: BoardProps) {
   const position = useMemo(() => boardFromFen(fen), [fen]);
   const squares = useMemo(() => boardSquares(orientation), [orientation]);
   const [focus, setFocus] = useState<Square>(orientation === "white" ? "e2" : "e7");
@@ -270,7 +272,13 @@ export function Board({ fen, orientation, lastMove, ply, onMove, focusOnMount, g
               <PieceIcon {...piece} />
             </span>}
           </>;
-          if (!onMove) return <div className={className} key={square} data-square={square}>{contents}</div>;
+          if (!onMove) {
+            const mark = square === lastMove?.slice(2, 4) ? verdict : undefined;
+            return <div className={className} key={square} data-square={square} data-verdict={mark}>
+              {contents}
+              {mark && <MoveMark label={mark} />}
+            </div>;
+          }
 
           return <button
             key={square}

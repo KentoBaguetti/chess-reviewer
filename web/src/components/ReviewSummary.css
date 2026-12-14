@@ -68,8 +68,6 @@
   .main:has(> .game-review-toolbar) .game-review-toolbar { justify-content: flex-end; }
   .main:has(> .game-review-toolbar) > .game-review-toolbar ~ * { grid-column: 1 / -1; min-width: 0; }
   .game-review-toolbar .action-row { gap: 1rem; }
-  .game-review-toolbar .complete-mark { font-size: .87rem; }
-  .game-review-toolbar .complete-mark::before { content: "✓ "; }
 
   .review-overview:has(.position-preview) {
     display: grid;

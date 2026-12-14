@@ -32,6 +32,7 @@ export function AnalysisPanel({ game, ply, onSelect, analysis, onToggle }: Panel
   const job = useJob(id ?? initial?.id);
   const now = job.value ?? (id ? undefined : initial);
   const running = activeJob(now);
+  const reviewPath = `/games/${encodeURIComponent(game.id)}/review`;
 
   async function start() {
     setPending(true);
@@ -71,7 +72,8 @@ export function AnalysisPanel({ game, ply, onSelect, analysis, onToggle }: Panel
           {now?.state === "cancelled" ? "Resume analysis" : now?.state === "failed" ? "Retry analysis" : "Analyze game"}
         </button>}
         {(now?.state === "completed" || game.reviewStatus !== "unreviewed") && <>
-          <Link className="primary" href={`/games/${encodeURIComponent(game.id)}/review`}>Open review</Link>
+          <Link className="primary" href={reviewPath + "?view=game"}>Open review</Link>
+          {game.reviewStatus !== "complete" && <Link className="secondary" href={reviewPath}>Practice first</Link>}
           <button className="secondary" type="button" aria-expanded={!!analysis} onClick={() => onToggle(!analysis)}>
             {analysis ? "Hide evaluation" : "Show evaluation"}
           </button>

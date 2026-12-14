@@ -37,9 +37,10 @@ On macOS with Homebrew, run `brew install stockfish`. On other platforms, instal
 ### Build and run
 
 ```sh
-make build
-./bin/chesslab
+./run.sh
 ```
+
+Stop any previous Chess Lab server with Ctrl+C first. The script runs `make build` and launches the executable only if the build succeeds. On macOS it uses the Command Line Tools 26.5 SDK when installed, unless you set `SDKROOT` or `DEVELOPER_DIR`. Otherwise it uses your configured toolchain. These settings apply only to this launch.
 
 Open [http://127.0.0.1:8787](http://127.0.0.1:8787). The executable includes the frontend.
 

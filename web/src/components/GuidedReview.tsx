@@ -7,6 +7,7 @@ import type { Color, Game, Highlight, ReviewSummary, ScorePoint } from "../model
 import { useResource } from "../resources";
 import { Board } from "./Board";
 import { EvaluatedBoard, EvaluationGraph } from "./Evaluation";
+import { MoveVerdict } from "./MoveVerdict";
 import { ReviewRetry } from "./ReviewRetry";
 import { ErrorNotice, LoadState } from "./States";
 import "./GuidedReview.css";
@@ -93,7 +94,7 @@ function Timeline({ game, summary, events, ply: requested, points, onSelect, onB
     <div className="guide-layout">
       <div className="guide-board">
         <EvaluatedBoard point={point} orientation={bottom}>
-          <Board fen={fen} orientation={bottom} lastMove={move?.uci} ply={ply} />
+          <Board fen={fen} orientation={bottom} lastMove={move?.uci} verdict={current?.label} ply={ply} />
         </EvaluatedBoard>
         <div className="guide-steps" role="group" aria-label="Game navigation">
           <button type="button" className="secondary" aria-label="First position" title="First position (Home)"
@@ -114,13 +115,13 @@ function Timeline({ game, summary, events, ply: requested, points, onSelect, onB
         </div>}
       </div>
       <div className="guide-notes">
-        <section className={current ? strength ? "review-strengths" : "review-improvements" : ""}
+        <section data-verdict={current?.label}
           aria-label="Move feedback">
           <div aria-live="polite" aria-atomic="true">
             <div className="guide-move">
               <h2>{title}</h2>
-              {current && <strong>{current.label}</strong>}
-              <span>{current ? `Key moment ${events.indexOf(current) + 1} of ${events.length}` :
+              {current && <MoveVerdict label={current.label} />}
+              <span className="guide-context">{current ? `Key moment ${events.indexOf(current) + 1} of ${events.length}` :
                 move ? game[mover] : `${events.length} key moments`}</span>
             </div>
             <p>{current?.explanation ?? (!move
@@ -141,14 +142,14 @@ function Timeline({ game, summary, events, ply: requested, points, onSelect, onB
               {[white, black].map((entry, i) => {
                 if (!entry) return <span key={i} />;
                 const mark = events.find((item) => item.ply + 1 === entry.ply);
-                return <button type="button" key={i} aria-current={entry.ply === ply ? "step" : undefined}
+                return <button type="button" key={i} data-verdict={mark?.label} aria-current={entry.ply === ply ? "step" : undefined}
                   onClick={() => goTo(entry.ply)}>
-                  {entry.san}{mark && <small className={summary.strengths.includes(mark) ? "review-strengths" : "review-improvements"}>{mark.label}</small>}
+                  {entry.san}{mark && <MoveVerdict label={mark.label} />}
                 </button>;
               })}
             </div>)}
         </div>
-        {points.length > 0 && <EvaluationGraph points={points} ply={ply} onSelect={goTo} />}
+        {points.length > 0 && <EvaluationGraph points={points} ply={ply} onSelect={goTo} compact />}
       </div>
     </div>
   </section>;
@@ -198,7 +199,7 @@ function DecisionReplay({ item, isStrength, orientation, onBack }: { item: Highl
         </div>
       </div>
       <div>
-        <h2>{moveTitle(item)} · {item.label}</h2>
+        <h2>{moveTitle(item)} <MoveVerdict label={item.label} /></h2>
         <p>{item.explanation}</p>
         <div className="action-row">
           {["Played move", "Alternative"].map((label, line) =>

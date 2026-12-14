@@ -798,6 +798,30 @@ test("board hints, right-click marks and arrows stay tied to the position", asyn
   await square("e6").locator(".legal-move").waitFor();
 });
 
+test("every review verdict has distinct color, text and a board mark", async (t) => {
+  const path = `/api/v1/games/${game.id}/review`;
+  const { strengths, improvements } = fixtures.reviewSummary;
+  const labels = ["Great", "Best", "Excellent", "Inaccuracy", "Mistake", "Blunder"];
+  const items = labels.map((label, i) => ({ ...(i < 3 ? strengths[0] : improvements[0]), label, ply: i }));
+  const page = await pageWithAPI(t, (route, _request, reply) => {
+    if (route === path) return reply({ gameId: game.id, complete: true, moments: [] });
+    if (route === path + "/summary") return reply({ ...fixtures.reviewSummary, gameId: game.id,
+      strengths: items.slice(0, 3), improvements: items.slice(3) });
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/games/" + game.id + "/review");
+  const colors = new Set();
+  for (const label of labels) {
+    await page.locator(`.review-decision[data-verdict="${label}"]`).focus();
+    const mark = page.locator(`.position-preview .board .move-mark[data-verdict="${label}"]`);
+    await mark.waitFor();
+    assert.equal(await page.locator(".position-preview .move-verdict").evaluate((el) => el.lastChild.textContent), label);
+    colors.add(await mark.evaluate((el) => getComputedStyle(el).backgroundColor));
+  }
+  assert.equal(colors.size, labels.length);
+  await fits(page, "review-verdicts");
+});
+
 test("laptop review previews the resulting position by pointer and keyboard", async (t) => {
   const path = `/api/v1/games/${game.id}/review`;
   const page = await pageWithAPI(t, (route, _request, reply) => {
@@ -809,9 +833,14 @@ test("laptop review previews the resulting position by pointer and keyboard", as
   const preview = page.getByRole("figure", { name: "Position after the selected move" });
   const piece = (square) => preview.locator(`[data-square="${square}"] .piece`);
   await piece("d1").waitFor();
+  const mark = preview.locator(".board .move-mark");
+  assert.equal(await mark.innerText(), "??");
+  const badColor = await mark.evaluate((el) => getComputedStyle(el).backgroundColor);
   assert.equal(await piece("e1").count(), 0);
   await page.getByRole("button", { name: "2. Kf1 · Great" }).hover();
   await piece("f1").waitFor();
+  assert.equal(await mark.innerText(), "!");
+  assert.notEqual(await mark.evaluate((el) => getComputedStyle(el).backgroundColor), badColor);
   await page.getByRole("button", { name: "1. Rd1 · Blunder" }).focus();
   await piece("g1").waitFor();
   for (const [width, height] of [[1280, 720], [1366, 768], [1440, 900]]) {
@@ -873,8 +902,11 @@ test("blind review unlocks a replayable summary only after finishing", async (t)
   await page.getByRole("heading", { name: "1. Rd1" }).waitFor();
   await button("Next key moment").click();
   await page.getByText("Key moment 2 of 2").waitFor();
+  await page.locator('.guide-board [data-square="f1"] .move-mark[data-verdict="Great"]').waitFor();
+  await page.locator('.guide-notation [aria-current][data-verdict="Great"]').waitFor();
   await page.keyboard.press("ArrowLeft");
   await page.getByRole("heading", { name: "1... g6" }).waitFor();
+  assert.equal(await page.locator(".guide-board .move-mark").count(), 0);
   await page.keyboard.press("Shift+ArrowRight");
   await bar.getByText("+0.35").waitFor();
   await page.locator(".score-canvas").click();
@@ -884,6 +916,7 @@ test("blind review unlocks a replayable summary only after finishing", async (t)
   await button("Flip board").click();
   await button("Previous key moment").click();
   await page.getByRole("img", { name: "Chessboard, black at bottom" }).waitFor();
+  await page.locator('.guide-board [data-square="f1"] .move-mark').waitFor();
   await fits(page, "guided-review");
   await back.click();
   await button("First key moment").click();

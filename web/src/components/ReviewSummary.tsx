@@ -5,6 +5,7 @@ import { boardFromFen } from "../chess";
 import type { Highlight, ReviewSummary as Summary } from "../models";
 import { navigate } from "../navigation";
 import { useResource } from "../resources";
+import { MoveVerdict } from "./MoveVerdict";
 import { PieceIcon } from "./PieceIcon";
 import { ErrorNotice, LoadState } from "./States";
 import { PositionPreview, PreviewContext, usePreview } from "./PositionPreview";
@@ -57,8 +58,7 @@ function DecisionList({ summary, previous, onSelect }: {
   const [preview, setPreview] = useState(() => previous ??
     [...summary.strengths, ...summary.improvements].sort((a, b) => a.ply - b.ply)[0]);
   return <PreviewContext.Provider value={{ item: preview, select: setPreview }}>
-    {preview && <PositionPreview item={preview} title={moveTitle(preview)}
-      positive={summary.strengths.includes(preview)} />}
+    {preview && <PositionPreview item={preview} title={moveTitle(preview)} />}
     <Highlights title="What went well" items={summary.strengths} positive
       empty={summary.legacy ? "Reanalyze to look for strong moves." : "No standout moves met the highlight criteria."}
       onSelect={onSelect} previous={previous} />
@@ -129,13 +129,12 @@ function Highlights({ title, items, positive, empty, onSelect, previous }: {
       const move = moveTitle(item);
       return <button type="button" key={item.ply} className="review-decision"
         aria-label={`${move} · ${item.label}`} aria-describedby={`decision-${item.ply}`}
-        data-preview={preview?.item === item || undefined}
+        data-verdict={item.label} data-preview={preview?.item === item || undefined}
         onMouseEnter={() => preview?.select(item)} onFocus={() => preview?.select(item)}
         autoFocus={previous === item} onClick={() => onSelect(item)}>
         {piece && <PieceIcon {...piece} />}
-        <span><strong>{move}</strong> <b>{item.label}</b>
-          <span id={`decision-${item.ply}`}>{item.explanation}</span>
-        </span>
+        <span className="decision-title"><strong>{move}</strong><MoveVerdict label={item.label} /></span>
+        <span className="decision-explanation" id={`decision-${item.ply}`}>{item.explanation}</span>
         <span aria-hidden="true">›</span>
       </button>;
     })}

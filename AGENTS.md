@@ -10,6 +10,33 @@ Kentaro recorded these preferences on 2026-11-17.
 
 Follow these defaults unless Kentaro explicitly requests a different scope.
 
+### PR titles and prefixes
+
+Start the PR title and the first line of its description with the same lowercase tags in square brackets. Use exactly one primary type, chosen by the main purpose of the change. Keep the same tags on the squash merge commit title.
+
+| Type | Use for |
+| --- | --- |
+| `[feature]` | New functionality |
+| `[bug-fix]` | Correcting unintended behavior |
+| `[refactor]` | Restructuring code while preserving behavior |
+| `[performance]` | Improving speed, memory use, or resource efficiency |
+| `[design]` | Improving layout, styling, or user experience |
+| `[docs]` | Writing or updating documentation |
+| `[test]` | Adding or improving tests |
+| `[build]` | Build tooling, packaging, or installation |
+| `[ci]` | Continuous integration or delivery workflows |
+| `[security]` | Addressing security issues or strengthening protections |
+| `[dependencies]` | Updating or maintaining dependencies |
+| `[chore]` | Repository maintenance outside the other categories |
+| `[revert]` | Undoing a previous change |
+
+Optionally add a scope such as `[frontend]`, `[backend]`, or `[engine]` after the type. For incompatible changes, you may add `[breaking]` as the last tag. Keep tags together and leave one space before the summary.
+
+- **Title** — `[bug-fix][engine] Handle Stockfish timeouts`
+- **Description opening** — `[bug-fix][engine] Stop analysis when Stockfish times out so the next job can start.`
+- **Without a scope** — `[docs] Simplify the Chess Lab README`
+- **With a breaking change** — `[feature][backend][breaking] Replace single-game imports with a batch API`
+
 ### PR descriptions and vault records
 
 When a connected Obsidian vault is accessible, mirror the PR's agenda, completion state, commits, validation, and follow-up in its vault progress record. Otherwise, use the PR description as the record and follow the same PR and commit rules.

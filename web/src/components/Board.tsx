@@ -1,55 +1,25 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, PointerEvent } from "react";
-import { boardFromFen, boardSquares, isDark, isPromotion, pieceNames, pieceShifts } from "../chess";
-import type { Piece, PieceType, Square } from "../chess";
-import { MoveMark } from "./MoveVerdict";
-import type { Color, Highlight } from "../models";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../api";
+import { boardFromFen, boardSquares, isDark, pieceNames, type PieceType, type Square } from "../chess";
+import type { Color, Highlight } from "../models";
+import { BoardMarks } from "./BoardMarks";
+import { MoveMark } from "./MoveVerdict";
 import { PieceIcon } from "./PieceIcon";
-import { BoardMarks, type Mark } from "./BoardMarks";
+import { useBoardInput, type BoardInput } from "./useBoardInput";
+import { usePieceAnimation } from "./usePieceAnimation";
 
-interface BoardProps {
+interface BoardProps extends BoardInput {
   showHints?: boolean;
   guideMove?: string;
-  fen: string;
-  orientation: Color;
   lastMove?: string;
   verdict?: Highlight["label"];
   ply?: number;
-  onMove?: (uci: string) => void;
-  busy?: boolean;
-  focusOnMount?: boolean;
 }
 
-interface Promotion { from: Square; to: Square; color: Color; fen: string }
-interface Drag {
-  drawing: boolean;
-  id: number;
-  from: Square;
-  startX: number;
-  startY: number;
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-  active: boolean;
-  over?: Square;
-}
-
-export function Board({ fen, orientation, lastMove, verdict, ply, onMove, focusOnMount, guideMove, showHints = true, busy = false }: BoardProps) {
-  const position = useMemo(() => boardFromFen(fen), [fen]);
-  const squares = useMemo(() => boardSquares(orientation), [orientation]);
-  const [focus, setFocus] = useState<Square>(orientation === "white" ? "e2" : "e7");
-  const [selection, setSelection] = useState<{ fen: string; square: Square }>();
-  const [promotion, setPromotion] = useState<Promotion>();
-  const [drag, setDrag] = useState<{ from: Square; over?: Square }>();
-  const [marks, setMarks] = useState<Mark[]>([]);
-  const [preview, setPreview] = useState<Mark>();
+function useLegalDestinations(fen: string, enabled: boolean, source?: Square) {
   const [legal, setLegal] = useState<{ fen: string; moves: string[] }>();
-  const interactive = Boolean(onMove);
-  const hintsEnabled = showHints && interactive && !busy;
   useEffect(() => {
-    if (!hintsEnabled) return;
+    if (!enabled) return;
     const controller = new AbortController();
     api.legalMoves(fen, controller.signal).then((moves) => {
       if (!controller.signal.aborted && Array.isArray(moves)) setLegal({ fen, moves });
@@ -58,194 +28,24 @@ export function Board({ fen, orientation, lastMove, verdict, ply, onMove, focusO
       if (!controller.signal.aborted) setLegal(undefined);
     });
     return () => controller.abort();
-  }, [fen, hintsEnabled]);
+  }, [fen, enabled]);
 
-  const grid = useRef<HTMLDivElement>(null);
-  const ghost = useRef<HTMLDivElement>(null);
-  const squareButtons = useRef<Record<string, HTMLButtonElement | null>>({});
-  const initialFocus = useRef(focusOnMount);
-  useLayoutEffect(() => {
-    if (initialFocus.current && grid.current?.getClientRects().length) {
-      squareButtons.current[focus]?.focus({ preventScroll: true });
-      grid.current.scrollIntoView({ block: "nearest" });
-    }
-    initialFocus.current = false;
-  }, [focus]);
-  const pointer = useRef<Drag>(undefined);
-  const dropMove = useRef<string>(undefined);
-  const skipClick = useRef(false);
-  const prior = useRef<{ position: ReadonlyMap<Square, Piece>; orientation: Color; ply?: number; lastMove?: string }>(undefined);
-  const selected = selection?.fen === fen ? selection.square : undefined;
+  if (!enabled || !source || legal?.fen !== fen) return new Set<Square>();
+  return new Set(legal.moves.filter((move) => move.startsWith(source)).map((move) => move.slice(2, 4)));
+}
+
+export function Board(props: BoardProps) {
+  const { fen, orientation, lastMove, verdict, ply, onMove, guideMove, showHints = true, busy = false } = props;
+  const position = useMemo(() => boardFromFen(fen), [fen]);
+  const squares = useMemo(() => boardSquares(orientation), [orientation]);
+  const input = useBoardInput(props, position, squares);
+  const { grid, ghost, dropMove, turn, selected, drag, marks } = input;
   const source = drag?.from ?? selected;
-  const destinations = new Set(hintsEnabled && source && legal?.fen === fen
-    ? legal.moves.filter((move) => move.startsWith(source)).map((move) => move.slice(2, 4)) : []);
+  const destinations = useLegalDestinations(fen, showHints && Boolean(onMove) && !busy, source);
+  usePieceAnimation({ position, orientation, ply, lastMove, squares, grid, dropMove });
+
   const pawnSelected = source && position.get(source)?.type === "p";
-  const visibleMarks = preview ? [...marks.filter((m) => m.from !== preview.from || m.to !== preview.to), preview] : marks;
-
-  useLayoutEffect(() => {
-    setMarks((current) => current.length ? [] : current);
-    setSelection(undefined);
-  }, [fen, interactive]);
-
-  useLayoutEffect(() => {
-    pointer.current = undefined;
-    setDrag(undefined);
-    setPreview(undefined);
-  }, [fen, orientation, busy, interactive]);
-
-  const turn = fen.split(" ")[1] === "b" ? "black" : "white";
   const previous = [lastMove?.slice(0, 2), lastMove?.slice(2, 4)];
-
-  useLayoutEffect(() => {
-    const before = prior.current;
-    prior.current = { position, orientation, ply, lastMove };
-    const dropped = dropMove.current;
-    dropMove.current = undefined;
-    if (before?.ply === undefined || ply === undefined || before.orientation !== orientation ||
-      Math.abs(ply - before.ply) !== 1 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-    const reverse = ply < before.ply;
-    const move = reverse ? before.lastMove : lastMove;
-    if (!move) return;
-    const moving = pieceShifts(move, reverse ? position : before.position, reverse);
-    const animations = moving.flatMap(({ from, to }, index) => {
-      if (index === 0 && dropped === move) return [];
-      const square = grid.current?.querySelector<HTMLElement>(`[data-square="${to}"]`);
-      const piece = square?.querySelector<HTMLElement>(".piece-slot");
-      if (!piece || !square || !before.position.has(from) || !position.has(to)) return [];
-      const start = squares.indexOf(from);
-      const end = squares.indexOf(to);
-      const x = (start % 8 - end % 8) * 100;
-      const y = (Math.floor(start / 8) - Math.floor(end / 8)) * 100;
-      square.classList.add("moving-square");
-      const animation = piece.animate([
-        { transform: `translate(${x}%, ${y}%)` },
-        { transform: "translate(0, 0)" },
-      ], { duration: 155, easing: "cubic-bezier(.18, .7, .28, 1)" });
-      animation.onfinish = () => square.classList.remove("moving-square");
-      return [{ animation, square }];
-    });
-    return () => {
-      for (const { animation, square } of animations) {
-        animation.cancel();
-        square.classList.remove("moving-square");
-      }
-    };
-  }, [position, orientation, ply, lastMove, squares]);
-
-  function play(from: Square, to: Square) {
-    if (!onMove || busy || from === to) return;
-    const piece = position.get(from);
-    if (!piece || piece.color !== turn || position.get(to)?.color === turn) return;
-    setSelection(undefined);
-    if (isPromotion(piece, to)) {
-      setPromotion({ from, to, color: piece.color, fen });
-    } else {
-      onMove(from + to);
-    }
-  }
-
-  function choose(square: Square) {
-    if (busy) return;
-    if (position.get(square)?.color === turn) {
-      setSelection(selected === square ? undefined : { fen, square });
-    } else if (selected) {
-      play(selected, square);
-    }
-  }
-
-  function navigate(event: KeyboardEvent, index: number) {
-    if (event.key === "Escape") {
-      setSelection(undefined);
-      setPreview(undefined);
-      setMarks([]);
-      if (pointer.current) {
-        pointer.current = undefined;
-        skipClick.current = true;
-        setDrag(undefined);
-      }
-      return;
-    }
-    const row = Math.floor(index / 8);
-    const column = index % 8;
-    const next = event.key === "ArrowRight" && column < 7 ? index + 1
-      : event.key === "ArrowLeft" && column > 0 ? index - 1
-      : event.key === "ArrowUp" && row > 0 ? index - 8
-      : event.key === "ArrowDown" && row < 7 ? index + 8 : index;
-    if (event.key.startsWith("Arrow")) event.preventDefault();
-    if (next !== index) squareButtons.current[squares[next]]?.focus();
-  }
-
-  function pickup(event: PointerEvent<HTMLButtonElement>, square: Square) {
-    skipClick.current = false;
-    dropMove.current = undefined;
-    if (!event.isPrimary || !grid.current || busy || pointer.current) return;
-    const drawing = event.button === 2;
-    if (!drawing) {
-      if (event.button !== 0) return;
-      if (marks.length) setMarks([]);
-      if (position.get(square)?.color !== turn) return;
-    }
-    const board = grid.current;
-    const edges = board.getBoundingClientRect();
-    pointer.current = {
-      drawing, id: event.pointerId, from: square, startX: event.clientX, startY: event.clientY,
-      left: edges.left + board.clientLeft, top: edges.top + board.clientTop,
-      width: board.clientWidth, height: board.clientHeight, active: false,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function target(event: PointerEvent, current: Drag): Square | undefined {
-    const column = Math.floor((event.clientX - current.left) * 8 / current.width);
-    const row = Math.floor((event.clientY - current.top) * 8 / current.height);
-    if (column >= 0 && column < 8 && row >= 0 && row < 8) return squares[row * 8 + column];
-  }
-
-  function track(event: PointerEvent) {
-    const current = pointer.current;
-    if (!current || current.id !== event.pointerId || !ghost.current) return;
-    if (!current.active && Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < 4) return;
-    const hovered = target(event, current);
-    if (current.drawing) {
-      if (current.over !== hovered) {
-        current.over = hovered;
-        setPreview(hovered && hovered !== current.from ? { from: current.from, to: hovered } : undefined);
-      }
-      return;
-    }
-    const over = position.get(hovered ?? "")?.color === turn ? undefined : hovered;
-    ghost.current.style.transform = `translate(${event.clientX - current.left}px, ${event.clientY - current.top}px)`;
-    if (!current.active || current.over !== over) {
-      current.active = true;
-      current.over = over;
-      setDrag({ from: current.from, over });
-    }
-  }
-
-  function release(event: PointerEvent, commit: boolean) {
-    const current = pointer.current;
-    if (!current || current.id !== event.pointerId) return;
-    pointer.current = undefined;
-    if (current.drawing) {
-      setPreview(undefined);
-      const to = commit && target(event, current);
-      if (to) setMarks((existing) => {
-        const rest = existing.filter((m) => m.from !== current.from || m.to !== to);
-        return rest.length === existing.length ? [...rest, { from: current.from, to }] : rest;
-      });
-      return;
-    }
-    if (!current.active) return;
-    skipClick.current = true;
-    setDrag(undefined);
-    const to = commit ? target(event, current) : undefined;
-    if (to && to !== current.from && position.get(to)?.color !== turn) {
-      dropMove.current = current.from + to;
-      play(current.from, to);
-    }
-  }
-
   const dragPiece = drag && position.get(drag.from);
 
   return (
@@ -288,43 +88,22 @@ export function Board({ fen, orientation, lastMove, verdict, ply, onMove, focusO
             data-square={square}
             aria-label={label}
             aria-description={hint && `Legal ${hint}`}
-            aria-pressed={selected === square ? true : undefined}
-            tabIndex={square === focus ? 0 : -1}
-            ref={(element) => { squareButtons.current[square] = element; }}
-            onFocus={() => setFocus(square)}
-            onClick={(event) => {
-              if (skipClick.current && event.detail > 0) {
-                skipClick.current = false;
-                return;
-              }
-              if (marks.length) setMarks([]);
-              if (!drag) choose(square);
-            }}
-            onKeyDown={(event) => navigate(event, index)}
-            onPointerDown={(event) => pickup(event, square)}
-            onPointerMove={track}
-            onPointerUp={(event) => release(event, true)}
-            onPointerCancel={(event) => release(event, false)}
-            onLostPointerCapture={(event) => release(event, false)}
+            {...input.squareProps(square, index)}
           >{contents}</button>;
         })}
         {guideMove && <BoardMarks squares={squares} marks={[{ from: guideMove.slice(0, 2), to: guideMove.slice(2, 4) }]} />}
-        {onMove && visibleMarks.length > 0 && <BoardMarks squares={squares} marks={visibleMarks} />}
+        {onMove && marks.length > 0 && <BoardMarks squares={squares} marks={marks} />}
         {onMove && <div className="drag-piece" aria-hidden="true" ref={ghost}>
           {dragPiece && <PieceIcon {...dragPiece} />}
         </div>}
       </div>
-      {promotion?.fen === fen && <PromotionDialog promotion={promotion} onCancel={() => setPromotion(undefined)} onChoose={(type) => {
-        setPromotion(undefined);
-        if (dropMove.current) dropMove.current += type;
-        onMove?.(promotion.from + promotion.to + type);
-      }} />}
+      {input.promotion && <PromotionDialog {...input.promotion} />}
     </div>
   );
 }
 
-function PromotionDialog({ promotion, onChoose, onCancel }: {
-  promotion: Promotion; onChoose: (type: PieceType) => void; onCancel: () => void;
+function PromotionDialog({ color, onChoose, onCancel }: {
+  color: Color; onChoose: (type: PieceType) => void; onCancel: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -350,7 +129,7 @@ function PromotionDialog({ promotion, onChoose, onCancel }: {
       <div className="promotion-options">
         {(["q", "r", "b", "n"] as const).map((type) =>
           <button key={type} type="button" aria-label={pieceNames[type]} autoFocus={type === "q"} onClick={() => onChoose(type)}>
-            <PieceIcon color={promotion.color} type={type} />
+            <PieceIcon color={color} type={type} />
           </button>,
         )}
       </div>

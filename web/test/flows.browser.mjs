@@ -862,6 +862,28 @@ test("library and replay with long names and the opening catalog fit across brea
   }
 });
 
+test("Escape cancels a drag without moving the piece or blocking the next keyboard move", async (t) => {
+  const page = await pageWithAPI(t, (path, _request, reply) => {
+    if (path === "/api/v1/games/browser-demo") return reply(game);
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/games/browser-demo");
+  const pawn = page.getByRole("button", { name: "e2, white pawn" });
+  await pawn.focus();
+  await pawn.hover();
+  await page.mouse.down();
+  await page.getByRole("button", { name: "e4, empty" }).hover();
+  await page.locator('[data-square="e4"].drop-square').waitFor();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.equal(await page.locator(".drop-square, .piece-lifted, .selected-square").count(), 0);
+  assert.equal(new URL(page.url()).searchParams.has("ply"), false);
+  await pawn.press("Enter");
+  for (const key of ["ArrowUp", "ArrowUp", "Enter"]) await page.keyboard.press(key);
+  await page.getByRole("button", { name: "e4, white pawn" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("ply"), "1");
+});
+
 test("board hints, right-click marks and arrows stay tied to the position", async (t) => {
   const fen = "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2";
   const page = await pageWithAPI(t, (path, request, reply) => {

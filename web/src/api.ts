@@ -69,7 +69,8 @@ export const api = {
   analysis: (gameId: string, signal?: AbortSignal) =>
     request<Analysis>(`/games/${id(gameId)}/analysis`, { signal }),
   review: (gameId: string, signal?: AbortSignal) => request<Review>(`/games/${id(gameId)}/review`, { signal }),
-  reviewSummary: (gameId: string, signal?: AbortSignal) => request<ReviewSummary>(`/games/${id(gameId)}/review/summary`, { signal }),
+  reviewSummary: (gameId: string, signal: AbortSignal, reveal: boolean) =>
+    request<ReviewSummary>(`/games/${id(gameId)}/review/summary${reveal ? "?reveal=true" : ""}`, { signal }),
   prompt: (promptId: string, signal?: AbortSignal) => request<Prompt>(`/prompts/${id(promptId)}`, { signal }),
   attempt: (promptId: string, data: Attempt) =>
     request<Feedback>(`/prompts/${id(promptId)}/attempts`, { method: "POST", data }),

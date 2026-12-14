@@ -339,15 +339,19 @@ paths:
           "$ref": "#/components/responses/Error"
   "/games/{id}/review/summary":
     get:
-      summary: Compare strengths and improvements after blind review
+      summary: Compare strengths and improvements without updating practice progress
       parameters:
+      - name: reveal
+        in: query
+        description: Explicitly reveal move labels and lines before finishing blind practice.
+        schema: {type: boolean, default: false}
       - name: id
         in: path
         required: true
         schema: {type: string, minLength: 1}
       responses:
         '200':
-          description: Review complete or no blind retries required
+          description: Reviewed game, quiet game or explicitly requested reveal
           content:
             application/json:
               schema:
@@ -356,7 +360,7 @@ paths:
                 mixed:
                   externalValue: ./fixtures/responses.json#/reviewSummary
         '409':
-          description: Finish the blind review before requesting move labels or variations.
+          description: Blind practice is unfinished and reveal was not requested.
         default:
           "$ref": "#/components/responses/Error"
   "/games/{id}/review/complete":

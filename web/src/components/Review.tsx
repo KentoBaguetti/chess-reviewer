@@ -22,14 +22,26 @@ function ReviewSession({ review }: { review: ReviewData }) {
   const [state, setState] = useState(review);
   const [index, setIndex] = useState(Math.max(0, review.moments.findIndex((moment) => !moment.addressed)));
   const [advanced, setAdvanced] = useState(false);
-  const [showPositions, setShowPositions] = useState(false);
+  const [showPositions, setShowPositions] = useState(() => {
+    const view = new URLSearchParams(location.search).get("view");
+    return view === "positions" || (!review.complete && view !== "game");
+  });
   const [finishing, setFinishing] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<unknown>();
   const current = state.moments[index];
   const remaining = state.moments.filter((moment) => !moment.addressed).length;
   const pending = updating || finishing;
-  const showSummary = !state.moments.length || (state.complete && !showPositions);
+  const showSummary = !state.moments.length || !showPositions;
+
+  function switchView(positions: boolean) {
+    const url = new URL(location.href);
+    url.searchParams.set("view", positions ? "positions" : "game");
+    url.searchParams.delete("ply");
+    window.history.replaceState(null, "", url);
+    setAdvanced(true);
+    setShowPositions(positions);
+  }
 
   function updateMoment(moment: MomentUpdate) {
     setState((previous) => ({
@@ -43,6 +55,7 @@ function ReviewSession({ review }: { review: ReviewData }) {
     setFinishing(true);
     try {
       setState(await api.finishReview(review.gameId));
+      switchView(false);
     } catch (problem) {
       setError(problem);
     } finally {
@@ -59,19 +72,20 @@ function ReviewSession({ review }: { review: ReviewData }) {
         </select>
       </label>}
       <div className="action-row">
-        {state.complete ? <>
-          <span className="complete-mark" role="status">Review complete</span>
-          {current && <button type="button" className="secondary" disabled={pending} onClick={() => {
-            setAdvanced(true);
-            setShowPositions(!showPositions);
-          }}>{showSummary ? "Review positions" : "Show summary"}</button>}
-        </> : <button type="button" className="primary" disabled={remaining > 0 || pending} onClick={() => { void finish(); }}>
+        {showSummary ? current && <button type="button" className="secondary" disabled={pending}
+          onClick={() => switchView(true)}>
+          {state.complete || !remaining ? "Review positions" : `Practice positions (${remaining} left)`}
+        </button> : !state.complete && remaining === 0 ?
+          <button type="button" className="primary" disabled={pending} onClick={() => void finish()}>
             {finishing ? "Finishing…" : "Finish review"}
+          </button> :
+          <button type="button" className="primary" disabled={pending} onClick={() => switchView(false)}>
+            {state.complete ? "Show summary" : "View game review"}
           </button>}
       </div>
     </div>
     {error !== undefined && <ErrorNotice error={error} />}
-    {showSummary ? <ReviewSummary gameId={state.gameId} /> :
+    {showSummary ? <ReviewSummary gameId={state.gameId} reveal={!state.complete && !!current} /> :
       <ReviewPosition focusBoard={advanced} key={current.id} moment={current} onChange={updateMoment} pending={pending} onPending={setUpdating}
       onNext={index + 1 < state.moments.length ? () => { setAdvanced(true); setIndex(index + 1); } : undefined} />}
   </>;

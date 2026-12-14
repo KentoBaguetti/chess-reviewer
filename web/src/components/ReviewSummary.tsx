@@ -10,8 +10,8 @@ import { ErrorNotice, LoadState } from "./States";
 import { PositionPreview, PreviewContext, usePreview } from "./PositionPreview";
 import "./ReviewSummary.css";
 
-export function ReviewSummary({ gameId }: { gameId: string }) {
-  const summary = useResource((signal) => api.reviewSummary(gameId, signal), gameId);
+export function ReviewSummary({ gameId, reveal }: { gameId: string; reveal: boolean }) {
+  const summary = useResource((signal) => api.reviewSummary(gameId, signal, reveal), `${gameId}:${reveal}`);
   return <LoadState resource={summary}>{(data) => <Decisions summary={data} />}</LoadState>;
 }
 

@@ -341,6 +341,42 @@ test("a personalized practice set plays blind and saves only on request", async 
   await page.getByText(/2 revealed · 0 assisted · 1 skipped/).waitFor();
 });
 
+test("open review reveals highlights without skipping, grading or completing unfinished practice", async (t) => {
+  const path = "/api/v1/games/" + game.id;
+  const moments = ["p1", "p2"].map((id, ply) => ({ id, promptId: id, ply, addressed: ply === 0 }));
+  let writes = 0, prompts = 0, reveals = 0;
+  const page = await pageWithAPI(t, (route, request, reply) => {
+    if (request.method() !== "GET") writes++;
+    if (route === path) return reply({ ...game, reviewStatus: "in_progress" });
+    if (route === path + "/review") return reply({ gameId: game.id, complete: false, moments });
+    if (route === path + "/review/summary") {
+      assert.equal(new URL(request.url()).searchParams.get("reveal"), "true");
+      reveals++;
+      return reply({ ...fixtures.reviewSummary, gameId: game.id });
+    }
+    if (route === "/api/v1/prompts/p2") {
+      prompts++;
+      return reply(fixtures.blind);
+    }
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/games/" + game.id);
+  await page.getByRole("link", { name: "Open review" }).click();
+  const practice = page.getByRole("button", { name: "Practice positions (1 left)" });
+  await page.getByRole("button", { name: "Review full game" }).waitFor();
+  assert.equal(prompts, 0);
+  await practice.click();
+  await page.getByRole("button", { name: "Reveal answer" }).waitFor();
+  assert.equal(await page.getByRole("combobox", { name: "Position" }).inputValue(), "1");
+  assert.equal(await page.locator(".review-overview").count(), 0);
+  await page.getByRole("button", { name: "View game review" }).click();
+  await page.getByRole("button", { name: "First key moment" }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "Review full game" }).waitFor();
+  assert.equal(reveals, 3);
+  assert.equal(writes, 0);
+});
+
 test("game review holds its position while saving and allows a failed save to be retried", async (t) => {
   const saving = Promise.withResolvers();
   t.after(saving.resolve);
@@ -856,7 +892,7 @@ test("blind review unlocks a replayable summary only after finishing", async (t)
     return reply(fixtures.failed.error, 404);
   });
   const button = (name) => page.getByRole("button", { name, exact: true });
-  await page.goto(`${origin}/games/${game.id}/review`);
+  await page.goto(`${origin}/games/${game.id}/review?view=positions&ply=1`);
   await button("Reveal answer").waitFor();
   assert.equal(summaries, 0);
   assert.equal(await page.getByText(/Great|Blunder|Re8#|Moves within tolerance/).count(), 0);

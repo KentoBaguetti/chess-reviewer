@@ -25,7 +25,8 @@ const choices = {
 export function Games() {
   const [offset, setOffset] = useState(0);
   const [filters, setFilters] = useState(emptyFilters);
-  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
+  const active = (Object.keys(filters) as Array<keyof typeof filters>).filter(key => filters[key]);
+  const query = new URLSearchParams(active.map(key => [key, filters[key]])).toString();
   const invalid = Boolean(filters.to && filters.from > filters.to);
   const games = useResource((signal) => api.games(offset, signal, invalid ? "" : query), offset + ":" + (invalid ? "" : query));
   function update(next: Partial<typeof filters>) {
@@ -47,19 +48,31 @@ export function Games() {
             {hasGames && <a className="import-shortcut" href="#import-games">Import games</a>}
             {!invalid && games.value && <span aria-live="polite">{games.value.total} {games.value.total === 1 ? "game" : "games"}</span>}
           </header>
-          <div className="library-filters" role="group" aria-label="Filter games">
-            {(Object.keys(choices) as Array<keyof typeof choices>).map((key) =>
-              <label key={key}>{choices[key].label}
-                <select aria-label={choices[key].label} value={filters[key]} onChange={(event) => update({ [key]: event.target.value })}>
-                  <option value="">All</option>
-                  {Object.entries(choices[key].options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
+          <details className="filter-panel">
+            <summary>Filters{active.length > 0 && ` (${active.length})`}</summary>
+            <div className="library-filters" role="group" aria-label="Filter games">
+              {(Object.keys(choices) as Array<keyof typeof choices>).map((key) =>
+                <label key={key}>{choices[key].label}
+                  <select aria-label={choices[key].label} value={filters[key]} onChange={(event) => update({ [key]: event.target.value })}>
+                    <option value="">All</option>
+                    {Object.entries(choices[key].options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>)}
+              {(["from", "to"] as const).map((key) => <label key={key}>{key === "from" ? "From" : "To"} (UTC)
+                <input type="date" value={filters[key]} onChange={(event) => update({ [key]: event.target.value })} />
               </label>)}
-            {(["from", "to"] as const).map((key) => <label key={key}>{key === "from" ? "From" : "To"} (UTC)
-              <input type="date" value={filters[key]} onChange={(event) => update({ [key]: event.target.value })} />
-            </label>)}
-            <button type="button" className="text-button" disabled={!query} onClick={() => update(emptyFilters)}>Clear filters</button>
-          </div>
+            </div>
+          </details>
+          {active.length > 0 && <div className="active-filters" role="group" aria-label="Active filters">
+            {active.map(key => {
+              const label = key === "from" || key === "to" ? `${key === "from" ? "From" : "To"} ${filters[key]} UTC`
+                : Object.entries(choices[key].options).find(([value]) => value === filters[key])?.[1];
+              return <button key={key} type="button" aria-label={`Remove ${label}`} onClick={() => update({ [key]: "" })}>
+                {label} <span aria-hidden="true">×</span>
+              </button>;
+            })}
+            <button type="button" className="text-button" onClick={() => update(emptyFilters)}>Clear filters</button>
+          </div>}
           {invalid ? <p role="alert">Choose an end date on or after the start date.</p> :
           <LoadState resource={games}>{({ items, total, limit }) =>
             items.length === 0 && query ? <EmptyState title="No matching games"><p>Change or clear your filters to see more games.</p></EmptyState>

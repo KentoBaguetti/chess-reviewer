@@ -76,13 +76,13 @@ test("theme follows the system until overridden and restores the choice on reloa
   assert.equal(await theme.inputValue(), "system");
 });
 
-test("the rating chart repaints in place when a theme changes", async (t) => {
+test("the rating chart shows changes, responds to hover and repaints on theme changes", async (t) => {
   const coverage = { gameCount: 2, reviewedCount: 1, missingRatingCount: 0, themes: [] };
   const page = await pageWithAPI(t, (path, _request, reply) => {
     if (path === "/api/v1/practice/set") return reply({ profile: null });
     if (path === "/api/v1/progress/rapid") return reply({
       recent: coverage, previous: coverage, firstTry: { correct: 0, total: 0 },
-      ratings: [1210, 1235, 1224, 1250].map((rating, i) =>
+      ratings: [1210, 1218, 1214, 1225, 1235, 1224, 1228, 1238, 1250].map((rating, i) =>
         ({ gameId: String(i), playedAt: `2026-12-0${i + 1}T12:00:00Z`, rating })),
     });
     return reply(fixtures.failed.error, 404);
@@ -97,7 +97,13 @@ test("the rating chart repaints in place when a theme changes", async (t) => {
   });
   await theme.selectOption("light");
   await fits(page, "ratings-light");
+  assert.match(await page.locator(".rating-summary").innerText(), /\+40 since/);
+  assert.equal(await chart.getAttribute("aria-label"), "Rapid rating from 1210 to 1250");
   const light = await pixels();
+  await chart.hover();
+  await fits(page, "ratings-hover");
+  assert.ok(await pixels() !== light);
+  await page.mouse.move(0, 0);
   await theme.selectOption("dark");
   await fits(page, "ratings-dark");
   assert.ok(await pixels() !== light);

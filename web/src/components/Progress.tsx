@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { api } from "../api";
 import type { RatingPoint, RapidProgress, RapidWindow, ThemeCount, WeaknessExample, WeaknessProfile } from "../models";
 import { Link } from "../navigation";
 import { useResource } from "../resources";
 import { EmptyState, LoadState } from "./States";
 
+const RatingPlot = lazy(() => import("./RatingPlot"));
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 export function Progress() {
@@ -157,71 +158,20 @@ function ThemeGames({ count, reviewed, ratingByGame }: {
 }
 
 function RatingChart({ points }: { points: RatingPoint[] }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const ordered = [...points].sort((a, b) => a.playedAt.localeCompare(b.playedAt));
+  const ordered = [...points].sort((a, b) => Date.parse(a.playedAt) - Date.parse(b.playedAt));
   const first = ordered[0];
   const last = ordered.at(-1)!;
-
-  useEffect(() => {
-    const element = canvas.current;
-    const context = element?.getContext("2d");
-    if (!element || !context) return;
-    const start = new Date(first.playedAt).getTime();
-    const span = new Date(last.playedAt).getTime() - start;
-    const minimum = Math.min(...ordered.map((point) => point.rating));
-    const maximum = Math.max(...ordered.map((point) => point.rating));
-    const range = Math.max(20, maximum - minimum);
-    const draw = () => {
-      const { width, height } = element.getBoundingClientRect();
-      const density = window.devicePixelRatio || 1;
-      element.width = width * density;
-      element.height = height * density;
-      context.setTransform(density, 0, 0, density, 0, 0);
-      const pad = 12;
-      const coordinates = ordered.map(({ playedAt, rating }, i) => {
-        const fraction = span > 0 ? (new Date(playedAt).getTime() - start) / span : i / (ordered.length - 1);
-        return [pad + (width - pad * 2) * fraction, height - pad - (height - pad * 2) * (rating - minimum) / range];
-      });
-      const colors = getComputedStyle(element);
-      context.strokeStyle = colors.borderTopColor;
-      for (const fraction of [0.25, .5, .75]) {
-        context.beginPath();
-        context.moveTo(pad, height * fraction);
-        context.lineTo(width - pad, height * fraction);
-        context.stroke();
-      }
-      context.strokeStyle = context.fillStyle = colors.color;
-      context.lineWidth = 2;
-      context.beginPath();
-      for (const [i, [x, y]] of coordinates.entries()) {
-        if (i === 0) context.moveTo(x, y);
-        else context.lineTo(x, y);
-      }
-      context.stroke();
-      for (const [x, y] of coordinates) {
-        context.beginPath();
-        context.arc(x, y, 3.5, 0, Math.PI * 2);
-        context.fill();
-      }
-    };
-    const observer = new ResizeObserver(draw);
-    observer.observe(element);
-    // Canvas pixels do not inherit subsequent changes to the CSS palette.
-    const theme = new MutationObserver(draw);
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    const scheme = matchMedia("(prefers-color-scheme: dark)");
-    scheme.addEventListener("change", draw);
-    return () => {
-      observer.disconnect();
-      theme.disconnect();
-      scheme.removeEventListener("change", draw);
-    };
-  }, [points]);
+  const change = last.rating - first.rating;
 
   return <div className="rating-chart">
-    <p><strong>{last.rating}</strong> <span className="muted">Latest rating</span></p>
+    <p className="rating-summary">
+      <strong>{last.rating}</strong> Latest rating
+      {ordered.length > 1 && <span>{change > 0 ? "+" : ""}{change} since {dateFormat.format(new Date(first.playedAt))}</span>}
+    </p>
     {ordered.length > 1 && <>
-      <canvas ref={canvas} aria-label={`Rapid rating from ${first.rating} to ${last.rating}`} role="img" />
+      <div className="rating-plot">
+        <Suspense fallback={null}><RatingPlot points={ordered} /></Suspense>
+      </div>
       <div className="rating-chart-dates"><span>{dateFormat.format(new Date(first.playedAt))}</span>
         <span>{dateFormat.format(new Date(last.playedAt))}</span></div>
     </>}

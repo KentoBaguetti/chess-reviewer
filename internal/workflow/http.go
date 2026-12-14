@@ -446,7 +446,7 @@ func (h *HTTP) rapid(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	report, err := h.store.Rapid(r.Context(), size)
+	report, err := h.store.Rapid(r.Context(), size, r.URL.Query().Get("baselineEnd"))
 	write(w, report, err)
 }
 

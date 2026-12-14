@@ -1,0 +1,17 @@
+.rapid-pilot {
+  max-width: 58rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .9rem;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  margin-bottom: 1.25rem;
+  background: light-dark(#e0ead6, #2a402f);
+  border-radius: .65rem;
+}
+.rapid-pilot h2 { font-size: 1.45rem; font-weight: 650; }
+.rapid-pilot progress { display: block; width: 100%; margin: .4rem 0; accent-color: light-dark(#225739, #bbe2af); }
+.rapid-pilot .primary { justify-self: start; }
+.rapid-pilot summary { cursor: pointer; font-size: .9rem; }
+.rapid-pilot details p { margin: .6rem 0; }
+.pilot-groups { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+.pilot-groups p { font-size: .92rem; }

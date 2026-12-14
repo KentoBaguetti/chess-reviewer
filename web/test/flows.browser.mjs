@@ -1253,3 +1253,38 @@ test("Home prioritizes import, due exercises, daily practice and unfinished revi
   await page.getByText("Open daily plan").click();
   await page.getByRole("heading", { name: "Today’s plan" }).waitFor();
 });
+
+test("Rapid pilot keeps the selected baseline through reloads and separates incomplete reviews", async (t) => {
+  const baseline = { gameIds: Array.from({ length: 10 }, (_, i) => "game-" + i), gameCount: 10, reviewedCount: 10,
+    missingRatingCount: 0, themes: [{ theme: "Fork", gameCount: 2, gameIds: ["game-1", "game-2"] }, { theme: "Pin", gameCount: 1, gameIds: ["game-1"] }] };
+  let missing = false, finished = false;
+  const page = await pageWithAPI(t, (path, request, reply) => {
+    if (path === "/api/v1/practice/set") return reply({ profile: null });
+    if (path === "/api/v1/progress/rapid") {
+      const anchor = new URL(request.url()).searchParams.get("baselineEnd");
+      const followUp = finished ? { ...baseline, themes: [] } : { gameIds: ["new"], gameCount: 1, reviewedCount: 0, missingRatingCount: 0, themes: [] };
+      return reply({ recent: baseline, previous: followUp, ratings: [], firstTry: { total: 0, correct: 0 },
+        pilot: !missing && anchor === "game-0" ? { baseline, followUp } : undefined });
+    }
+    return reply(fixtures.failed.error, 404);
+  });
+  await page.goto(origin + "/progress");
+  await page.getByRole("button", { name: "Fork · 2 of 10" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /Pin/ }).count(), 0);
+  await page.getByRole("button", { name: "Fork · 2 of 10" }).click();
+  await page.getByText("Awaiting reviews").waitFor();
+  await page.reload();
+  await page.getByText("Confirmed in 2 of 10 reviewed games").waitFor();
+  await fits(page, "pilot");
+  await page.setViewportSize({ width: 320, height: 730 });
+  await fits(page, "pilot-small");
+  finished = true;
+  await page.reload();
+  await page.getByText(/2 fewer games/).waitFor();
+  missing = true;
+  await page.reload();
+  await page.getByText(/no longer matches/).waitFor();
+  await page.getByText("Reset pilot").click();
+  await page.getByRole("button", { name: "Clear focus and baseline" }).click();
+  await page.getByRole("button", { name: "Fork · 2 of 10" }).waitFor();
+});

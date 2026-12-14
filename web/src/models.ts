@@ -243,6 +243,7 @@ export interface RatingPoint { gameId: string; playedAt: string; rating: number 
 export interface ThemeCount { theme: string; gameCount: number; gameIds: string[] }
 
 export interface RapidWindow {
+  gameIds: string[];
   gameCount: number;
   reviewedCount: number;
   missingRatingCount: number;
@@ -250,6 +251,7 @@ export interface RapidWindow {
 }
 
 export interface RapidProgress {
+  pilot?: { baseline: RapidWindow; followUp: RapidWindow };
   excludedMetadataCount?: number;
   ratings: RatingPoint[];
   recent: RapidWindow;

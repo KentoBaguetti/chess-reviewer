@@ -8,7 +8,7 @@ import (
 	"chesslab/internal/progress"
 )
 
-func (s *Store) Rapid(ctx context.Context, size int) (progress.Report, error) {
+func (s *Store) Rapid(ctx context.Context, size int, baselineEnd string) (progress.Report, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return progress.Report{}, err
@@ -27,7 +27,7 @@ func (s *Store) Rapid(ctx context.Context, size int) (progress.Report, error) {
 	if err != nil {
 		return progress.Report{}, err
 	}
-	return progress.Rapid(games, size, accuracy), nil
+	return progress.Rapid(games, size, accuracy, baselineEnd), nil
 }
 
 func reportGames(ctx context.Context, tx *sql.Tx) ([]progress.Game, error) {
